@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/pkggraph"
+	"github.com/magnet-linux/magpkg/pkggraph"
 )
 
 // substituteBuildClosure materializes binary-cache hits before ordinary build

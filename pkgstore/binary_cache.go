@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/pkggraph"
+	"github.com/magnet-linux/magpkg/pkggraph"
 )
 
 const binaryCacheProtocolPath = "v1/packages"

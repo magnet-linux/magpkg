@@ -15,8 +15,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/pkgstore"
-	"github.com/andrewchambers/magnet-linux/magpkg/shellenv"
+	"github.com/magnet-linux/magpkg/pkgstore"
+	"github.com/magnet-linux/magpkg/shellenv"
 	"github.com/spf13/pflag"
 )
 
@@ -25,6 +25,9 @@ const (
 	binaryCacheEnvironmentVariable = "MAGPKG_BINARY_CACHE"
 	defaultCleanAge                = 7 * 24 * time.Hour
 )
+
+// version is set by release builds; ordinary development builds identify themselves.
+var version = "dev"
 
 func main() {
 	ctx, stop := signal.NotifyContext(
@@ -69,6 +72,12 @@ func runCLIWithInput(
 	}
 
 	switch args[0] {
+	case "version", "--version":
+		if len(args) != 1 {
+			return errors.New("version takes no arguments")
+		}
+		fmt.Fprintln(stdout, "magpkg "+version)
+		return nil
 	case "init":
 		return runInit(args[1:], stdout, stderr)
 	case "build":
@@ -511,6 +520,7 @@ func writeUsage(writer io.Writer) {
 	fmt.Fprintln(writer, "usage: magpkg <command> [options]")
 	fmt.Fprintln(writer, "")
 	fmt.Fprintln(writer, "commands:")
+	fmt.Fprintln(writer, "  version  print the magpkg version")
 	fmt.Fprintln(writer, "  init   initialize a package store")
 	fmt.Fprintln(writer, "  build  build roots from a Jsonnet package graph")
 	fmt.Fprintln(writer, "  shell  enter a package-defined shell environment")

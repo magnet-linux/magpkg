@@ -8,9 +8,9 @@ import (
 	"os"
 	"runtime"
 
-	graphjsonnet "github.com/andrewchambers/magnet-linux/magpkg/pkggraph/jsonnet"
-	"github.com/andrewchambers/magnet-linux/magpkg/pkgstore"
-	"github.com/andrewchambers/magnet-linux/magpkg/shellenv"
+	graphjsonnet "github.com/magnet-linux/magpkg/pkggraph/jsonnet"
+	"github.com/magnet-linux/magpkg/pkgstore"
+	"github.com/magnet-linux/magpkg/shellenv"
 	"github.com/spf13/pflag"
 )
 

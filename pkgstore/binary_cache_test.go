@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/pkggraph"
+	"github.com/magnet-linux/magpkg/pkggraph"
 )
 
 func TestBinaryCacheHitSkipsSourcesAndBuildDependencies(t *testing.T) {

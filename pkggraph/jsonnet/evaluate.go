@@ -8,7 +8,7 @@ import (
 	"fmt"
 
 	gojsonnet "github.com/andrewchambers/go-jsonnet"
-	"github.com/andrewchambers/magnet-linux/magpkg/pkggraph"
+	"github.com/magnet-linux/magpkg/pkggraph"
 )
 
 // Options controls evaluation of a Jsonnet package graph.

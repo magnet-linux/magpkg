@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/pkggraph"
-	"github.com/andrewchambers/magnet-linux/magpkg/pkgstore"
+	"github.com/magnet-linux/magpkg/pkggraph"
+	"github.com/magnet-linux/magpkg/pkgstore"
 	"golang.org/x/sys/unix"
 )
 

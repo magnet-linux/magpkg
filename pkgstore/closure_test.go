@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/pkggraph"
+	"github.com/magnet-linux/magpkg/pkggraph"
 )
 
 func TestExtractPackagesUsesOrderedOverlay(t *testing.T) {

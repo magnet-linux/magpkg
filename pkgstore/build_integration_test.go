@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"flag"
 	"io"
 	"net/url"
@@ -13,13 +12,19 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/pkggraph"
+	"github.com/magnet-linux/magpkg/pkggraph"
 )
 
 var testBootstrapSandbox = flag.Bool(
 	"magpkg-test-bootstrap",
 	false,
-	"run the bootstrap sandbox integration test",
+	"run the bootstrap sandbox integration test (requires -magpkg-test-bootstrap-archive)",
+)
+
+var testBootstrapArchive = flag.String(
+	"magpkg-test-bootstrap-archive",
+	"",
+	"bootstrap archive to use for the sandbox integration test",
 )
 
 func TestBuildUntarPackage(t *testing.T) {
@@ -80,19 +85,17 @@ func TestBuildUntarPackage(t *testing.T) {
 }
 
 func TestBuildInsideBootstrapSandbox(t *testing.T) {
-	if !*testBootstrapSandbox {
+	if !*testBootstrapSandbox && *testBootstrapArchive == "" {
 		t.Skip("pass -magpkg-test-bootstrap to run the bootstrap sandbox integration test")
 	}
-	bootstrapArchive, err := filepath.Abs(
-		filepath.Join("..", "..", "bootstrap", "out", "bootstrap.tar.zst"),
-	)
+	if *testBootstrapArchive == "" {
+		t.Fatal("set -magpkg-test-bootstrap-archive to the bootstrap archive")
+	}
+	bootstrapArchive, err := filepath.Abs(*testBootstrapArchive)
 	if err != nil {
 		t.Fatal(err)
 	}
 	bootstrapDigest, err := sha256File(bootstrapArchive)
-	if errors.Is(err, os.ErrNotExist) {
-		t.Skip("bootstrap/out/bootstrap.tar.zst has not been built")
-	}
 	if err != nil {
 		t.Fatal(err)
 	}

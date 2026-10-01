@@ -9,7 +9,7 @@ import (
 	"slices"
 	"syscall"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/pkggraph"
+	"github.com/magnet-linux/magpkg/pkggraph"
 )
 
 // SyncOptions controls synchronization of a runtime closure into a

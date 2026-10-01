@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/pkggraph"
+	"github.com/magnet-linux/magpkg/pkggraph"
 )
 
 // CleanKind identifies the kind of store entry removed by cleanup.

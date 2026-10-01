@@ -1,4 +1,4 @@
-module github.com/andrewchambers/magnet-linux/magpkg
+module github.com/magnet-linux/magpkg
 
 go 1.26.4
 

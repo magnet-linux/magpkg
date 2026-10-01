@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/pkgstore"
+	"github.com/magnet-linux/magpkg/pkgstore"
 	"github.com/vbauerster/mpb/v8"
 	"github.com/vbauerster/mpb/v8/decor"
 	"golang.org/x/term"

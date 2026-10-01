@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/pkggraph"
+	"github.com/magnet-linux/magpkg/pkggraph"
 )
 
 // DestinationAction describes a filesystem change made by Sync or Uninstall.

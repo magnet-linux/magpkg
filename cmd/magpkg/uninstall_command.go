@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/pkgstore"
+	"github.com/magnet-linux/magpkg/pkgstore"
 	"github.com/spf13/pflag"
 )
 

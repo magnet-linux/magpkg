@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/pkggraph"
-	graphjsonnet "github.com/andrewchambers/magnet-linux/magpkg/pkggraph/jsonnet"
+	"github.com/magnet-linux/magpkg/pkggraph"
+	graphjsonnet "github.com/magnet-linux/magpkg/pkggraph/jsonnet"
 )
 
 func TestEvaluateFile(t *testing.T) {
@@ -514,26 +514,6 @@ func TestEvaluateFileHonorsCanceledContext(t *testing.T) {
 	)
 	if err != context.Canceled {
 		t.Fatalf("error = %v, want context.Canceled", err)
-	}
-}
-
-func TestRepositoryPackageGraphs(t *testing.T) {
-	for _, name := range []string{
-		"bootstrap.jsonnet",
-		"bubblewrap.jsonnet",
-		"core.jsonnet",
-		"hello.jsonnet",
-	} {
-		t.Run(name, func(t *testing.T) {
-			path := filepath.Join("..", "..", "..", "packages", name)
-			if _, err := graphjsonnet.EvaluateFile(
-				context.Background(),
-				path,
-				graphjsonnet.Options{},
-			); err != nil {
-				t.Fatal(err)
-			}
-		})
 	}
 }
 

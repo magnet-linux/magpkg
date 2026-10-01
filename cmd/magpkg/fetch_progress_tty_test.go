@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/pkgstore"
+	"github.com/magnet-linux/magpkg/pkgstore"
 )
 
 func TestFetchProgressRendererUsesPlainOutputForNonTerminal(t *testing.T) {

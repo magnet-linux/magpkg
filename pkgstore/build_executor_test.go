@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/pkggraph"
+	"github.com/magnet-linux/magpkg/pkggraph"
 )
 
 func TestExecutorSkipsBusyReadyBranch(t *testing.T) {

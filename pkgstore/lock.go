@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/internal/filelock"
+	"github.com/magnet-linux/magpkg/internal/filelock"
 )
 
 const lockPollInterval = 25 * time.Millisecond

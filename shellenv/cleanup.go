@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/internal/filelock"
+	"github.com/magnet-linux/magpkg/internal/filelock"
 )
 
 // CleanKind identifies the kind of environment state removed by cleanup.

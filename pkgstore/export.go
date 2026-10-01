@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/pkggraph"
+	"github.com/magnet-linux/magpkg/pkggraph"
 )
 
 // ExportFormat identifies the tar compression used by ExportArchive.

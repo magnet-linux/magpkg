@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/pkggraph"
+	"github.com/magnet-linux/magpkg/pkggraph"
 )
 
 func TestBuildOutputWriterPrefixesCompleteAndPartialLines(t *testing.T) {

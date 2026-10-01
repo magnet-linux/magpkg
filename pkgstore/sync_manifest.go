@@ -16,7 +16,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/pkggraph"
+	"github.com/magnet-linux/magpkg/pkggraph"
 	"golang.org/x/sys/unix"
 )
 

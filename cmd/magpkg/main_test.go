@@ -20,9 +20,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/pkggraph"
-	graphjsonnet "github.com/andrewchambers/magnet-linux/magpkg/pkggraph/jsonnet"
-	"github.com/andrewchambers/magnet-linux/magpkg/pkgstore"
+	"github.com/magnet-linux/magpkg/pkggraph"
+	graphjsonnet "github.com/magnet-linux/magpkg/pkggraph/jsonnet"
+	"github.com/magnet-linux/magpkg/pkgstore"
 )
 
 // runCLI runs the command line with the process standard input.

@@ -10,8 +10,8 @@ import (
 	"runtime"
 	"strings"
 
-	graphjsonnet "github.com/andrewchambers/magnet-linux/magpkg/pkggraph/jsonnet"
-	"github.com/andrewchambers/magnet-linux/magpkg/pkgstore"
+	graphjsonnet "github.com/magnet-linux/magpkg/pkggraph/jsonnet"
+	"github.com/magnet-linux/magpkg/pkgstore"
 	"github.com/spf13/pflag"
 )
 

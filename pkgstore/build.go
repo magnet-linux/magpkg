@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/pkggraph"
+	"github.com/magnet-linux/magpkg/pkggraph"
 )
 
 // Artifact describes a package artifact available in the store.

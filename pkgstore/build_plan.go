@@ -7,7 +7,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/andrewchambers/magnet-linux/magpkg/pkggraph"
+	"github.com/magnet-linux/magpkg/pkggraph"
 )
 
 // BuildDisposition describes how a package was expected to be realized when
