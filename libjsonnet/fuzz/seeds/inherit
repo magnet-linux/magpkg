@@ -1,0 +1,1 @@
+local b={x:1, f:self.x}; b+{x:2,z:super.f,assert self.x == 2}

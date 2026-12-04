@@ -1,0 +1,1 @@
+std.map(function(x) x*2, [v for v in std.range(0,5) if v>1])

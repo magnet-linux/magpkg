@@ -1,0 +1,1 @@
+[std.parseJson('{"a":[true,null]}'),std.parseYaml('a: [1, 2]'),"a\u0000b"]

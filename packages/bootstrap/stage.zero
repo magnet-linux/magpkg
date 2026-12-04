@@ -1,0 +1,30 @@
+; Minimal x86-64 Linux calls used before the first shell exists. The upstream
+; build programs do the compilation. These helpers stage files and publish
+; the requested part of the private build root in /out.
+(defasm syscall (nr a b c d e)
+  72 137 248 72 137 247 72 137 214 72 137 202 77 137 194 77 137 200 15 5 195)
+(defasm page ()
+  49 255 190 0 16 0 0 186 3 0 0 0 65 186 34 0 0 0 73 199 192 255 255 255 255
+  69 49 201 184 9 0 0 0 15 5 195)
+(defun checked (result label)
+  (if (< result 0) (do
+    (let n 0) (while (byte label n) (set n (+ n 1)))
+    (syscall 1 2 label n 0 0) (syscall 1 2 "\n" 1 0 0) (syscall 60 1 0 0 0 0)) result))
+(defun mkdir (p) (checked (syscall 83 p 493 0 0 0) p))
+(defun move (src dest) (checked (syscall 82 src dest 0 0 0) dest))
+(defun link (src dest) (checked (syscall 88 src dest 0 0 0) dest))
+(defun create (dest) (checked (syscall 2 dest 193 420 0 0) dest))
+(defun close (fd) (checked (syscall 3 fd 0 0 0 0) "close"))
+(defun append_file (dst src)
+  (let fd (checked (syscall 2 src 0 0 0 0) src))
+  (let n 1) (while n
+    (set n (syscall 40 dst fd 0 1048576 0))
+    (if (= n -4) (set n 1) (checked n src)))
+  (close fd))
+(defun run (args)
+  (let pid (checked (syscall 57 0 0 0 0 0) "fork"))
+  (if (= pid 0) (checked (syscall 59 (load args) args 0 0 0) (load args)) 0)
+  (let status (checked (page) "mmap"))
+  (let r (syscall 61 pid status 0 0 0))
+  (while (= r -4) (set r (syscall 61 pid status 0 0 0)))
+  (checked r "wait4") (if (load status) (checked -1 (load args)) 0))

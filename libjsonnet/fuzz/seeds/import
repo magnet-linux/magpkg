@@ -1,0 +1,1 @@
+{a: import 'fixture', b: importbin 'fixture', c: importstr 'fixture'}

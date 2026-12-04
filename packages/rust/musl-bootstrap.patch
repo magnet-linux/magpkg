@@ -1,0 +1,148 @@
+From db7213bae1ffd7c9166ccf2c63069676deb1052e Mon Sep 17 00:00:00 2001
+From: Luke Parker <lukeparker5132@gmail.com>
+Date: Wed, 18 Feb 2026 08:00:28 -0500
+Subject: [PATCH 1/4] Fix two instances of undefined behavior in `mrustc`
+
+Because `LList::m_item` was uninitialized, it could be non-`null`, leading a
+loop in `Expand` to iterate to _and including_ the uninitialized tail. This
+ensures it's `null` and won't be considered set due to undefined behavior re:
+whatever value it happens to have.
+
+The other loops iterate for all elements in the first collection, assuming the
+second collection to be of equal length. The second collections are
+unpopulated, turning these into out-of-bound reads.
+
+Both instances were identified by @PlasmaPower who deserves full credit. These
+were required to compile Rust 1.90 with the latest `mrustc` when `mrustc` was
+itself compiled by `clang++` with `libc++`.
+
+UBSan still reports a few null pointer references and offsetting, but while
+these may? be undefined behavior, the lack of a dereference stops it from being
+a practical issue.
+---
+ src/common.hpp            | 2 +-
+ src/hir_typeck/static.cpp | 4 ++--
+ 2 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/src/common.hpp b/src/common.hpp
+index 7b662b87b..1a413e0c4 100644
+--- a/src/common.hpp
++++ b/src/common.hpp
+@@ -195,7 +195,7 @@ template <typename T>
+ struct LList
+ {
+     const LList*  m_prev;
+-    T   m_item;
++    T   m_item{};
+ 
+     LList():
+         m_prev(nullptr)
+diff --git a/src/hir_typeck/static.cpp b/src/hir_typeck/static.cpp
+index 2c32adf40..c14f4bc28 100644
+--- a/src/hir_typeck/static.cpp
++++ b/src/hir_typeck/static.cpp
+@@ -3608,7 +3608,7 @@ StaticTraitResolve::ValuePtr StaticTraitResolve::get_value(const Span& sp, const
+                 }
+ 
+                 const auto& impl_params = out_params.pp_impl_data;
+-                for(size_t i = 0; i < impl_params.m_types.size(); i ++ ) {
++                /*for(size_t i = 0; i < impl_params.m_types.size(); i ++ ) {
+                     if( !params_set.m_types[i] ) {
+                         // TODO: Error when there's a type param that can't be determined?
+                     }
+@@ -3622,7 +3622,7 @@ StaticTraitResolve::ValuePtr StaticTraitResolve::get_value(const Span& sp, const
+                     if( !params_set.m_lifetimes[i] ) {
+                         // TODO: Error when there's a lifetime param that can't be determined?
+                     }
+-                }
++                }*/
+ 
+                 out_params.pp_impl = &out_params.pp_impl_data;
+                 DEBUG("PP impl = " << *out_params.pp_impl);
+
+From 35f9a5138cb4818335646062931b9ee23f324937 Mon Sep 17 00:00:00 2001
+From: Luke Parker <lukeparker5132@gmail.com>
+Date: Wed, 18 Feb 2026 08:09:00 -0500
+Subject: [PATCH 2/4] Add `inline` to `EncodedLiteral::PTR_BASE`
+
+This is referenced in `hir_conv/constant_evaluation.cpp` so it cannot be
+`static` unless also `inline`, as inlines it when source code (before becoming
+unavailable within the object files due to visibility rules).
+
+I only observed the issue when compiling with `clang++ -O0`. It seems any
+trivial amount of optimizations would cause this to happen inherently, hence
+why it wasn't noticed before.
+---
+ src/hir/encoded_literal.hpp | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/hir/encoded_literal.hpp b/src/hir/encoded_literal.hpp
+index e00dd3a68..099d36e6d 100644
+--- a/src/hir/encoded_literal.hpp
++++ b/src/hir/encoded_literal.hpp
+@@ -47,7 +47,7 @@ struct Reloc {
+     }
+ };
+ struct EncodedLiteral {
+-    static const unsigned PTR_BASE = 0x1000;
++    inline static const unsigned PTR_BASE = 0x1000;
+ 
+     std::vector<uint8_t>    bytes;
+     std::vector<Reloc>  relocations;
+
+From 844de5108e864e3c8231630051609045a7bdad4e Mon Sep 17 00:00:00 2001
+From: Luke Parker <lukeparker5132@gmail.com>
+Date: Wed, 18 Feb 2026 08:11:23 -0500
+Subject: [PATCH 3/4] Ensure `run_rustc` attempts to build a dynamically linked
+ `rustc`
+
+It assumes it will, erroring if it unexpectedly isn't. This ensures on
+platforms which can dynamically link, and simply don't by default, the script
+works without issue. For systems which can't dynamically link, `rustc` itself
+will raise a relevant error instead of the `Makefile` unexpectedly erroring.
+---
+ run_rustc/Makefile | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/run_rustc/Makefile b/run_rustc/Makefile
+index 5372b1bda..e78d8c51e 100644
+--- a/run_rustc/Makefile
++++ b/run_rustc/Makefile
+@@ -108,7 +108,7 @@ CARGO_FLAGS := --target $(RUSTC_TARGET) -j $(PARLEVEL) --release --verbose
+ CARGO_ENV := CFG_COMPILER_HOST_TRIPLE=$(RUSTC_TARGET)
+ CARGO_ENV += RUSTC_BOOTSTRAP=1
+ CARGO_ENV += CARGO_HOME=$(CARGO_HOME)
+-CARGO_ENV += RUSTFLAGS="-Z force-unstable-if-unmarked -C link_args=-Wl,-rpath,\$$ORIGIN/../lib"
++CARGO_ENV += RUSTFLAGS="-Z force-unstable-if-unmarked -C link_args=-Wl,-rpath,\$$ORIGIN/../lib -C target-feature=-crt-static"
+ 
+ fn_opt_copy = (test -e "$2" && test ! "$1" -nt "$2") || cp "$1" "$2"
+ 
+
+From ff0a2c7fad9485bcc5ff736161edbb5ce1655e93 Mon Sep 17 00:00:00 2001
+From: Luke Parker <lukeparker5132@gmail.com>
+Date: Wed, 18 Feb 2026 09:22:23 -0500
+Subject: [PATCH 4/4] Remove stray extra lines which prevent applying patch
+ with `busybox`
+
+---
+ rustc-1.90.0-src.patch | 3 ---
+ 1 file changed, 3 deletions(-)
+
+diff --git a/rustc-1.90.0-src.patch b/rustc-1.90.0-src.patch
+index 7566c00f9..231afe72b 100644
+--- a/rustc-1.90.0-src.patch
++++ b/rustc-1.90.0-src.patch
+@@ -1,4 +1,3 @@
+-# Disable various struct size checks, as mrustc isn't as good at niche optimisations
+ --- compiler/rustc_hir/src/hir.rs
+ +++ compiler/rustc_hir/src/hir.rs
+ @@ -4938,4 +4938,5 @@
+@@ -23,8 +22,6 @@
+ +#[cfg(not(rust_compiler="mrustc"))]
+  #[cfg(all(target_pointer_width = "64", any(target_arch = "aarch64", target_arch = "x86_64")))]
+  rustc_data_structures::static_assert_size!(Parser<'_>, 288);
+-
+-# Workaround for some strange cases of method lookups
+ --- compiler/rustc_middle/src/ty/sty.rs
+ +++ compiler/rustc_middle/src/ty/sty.rs
+ @@ -2026,4 +2026,4 @@
