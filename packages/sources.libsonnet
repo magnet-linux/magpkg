@@ -1,5 +1,22 @@
 // Shared release pins for the private bootstrap and public system builds.
 local pins = {
+  'libarchive-3.8.9': {
+    url: 'https://www.libarchive.org/downloads/libarchive-3.8.9.tar.xz',
+    sha256: '888c934f9d95648ecb9163dc8e23ab80a476ecb81a8f1154704a227b5b676dde',
+  },
+  'musl-fts-1.2.7': {
+    url: 'https://codeload.github.com/void-linux/musl-fts/tar.gz/refs/tags/v1.2.7',
+    filename: 'musl-fts-1.2.7.tar.gz',
+    sha256: '49ae567a96dbab22823d045ffebe0d6b14b9b799925e9ca9274d47d26ff482a6',
+  },
+  'sqlite-autoconf-3510200': {
+    url: 'https://www.sqlite.org/2026/sqlite-autoconf-3510200.tar.gz',
+    sha256: 'fbd89f866b1403bb66a143065440089dd76100f2238314d92274a082d4f2b7bb',
+  },
+  'zstd-1.5.7': {
+    url: 'https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz',
+    sha256: 'eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3',
+  },
   'musl-1.2.5': {
     url: 'https://musl.libc.org/releases/musl-1.2.5.tar.gz',
     sha256: 'a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4',

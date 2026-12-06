@@ -1,6 +1,9 @@
 local pkgs = import '../packages/packages.libsonnet';
 local catalog = import '../packages/system/catalog.libsonnet';
-local keys = ['base', 'binutils', 'buildEnv', 'busybox', 'gcc', 'make', 'musl', 'oksh', 'rust'];
+local libs = ['bzip2', 'libarchive', 'libcurl', 'libressl', 'lzma', 'muslFts', 'sqlite', 'zlib', 'zstd'];
+local keys = std.set(['base', 'binutils', 'buildEnv', 'busybox', 'caCertificates', 'cxxRuntime',
+                      'gcc', 'gccRuntime', 'linuxHeaders', 'make', 'musl', 'muslRuntime', 'oksh',
+                      'pkgconf', 'rust'] + libs + [k + 'Dev' for k in libs]);
 local closure(p) = [p.name] + std.flattenArrays([closure(d) for d in std.get(p, 'runDeps', [])]);
 local rustVersions = ['1.90.0', '1.91.0', '1.92.0', '1.93.0', '1.94.0', '1.95.0',
                       '1.96.0', '1.97.1', '1.98.0', '1.99.0', '1.100.1'];
@@ -18,6 +21,13 @@ assert runtime(pkgs) == runtime(isolated);
 assert std.set(closure(pkgs.buildEnv)) ==
        std.set([pkgs[k].name for k in ['buildEnv', 'busybox', 'make', 'gcc', 'musl', 'binutils']]);
 assert std.set(closure(pkgs.gcc)) == std.set([pkgs[k].name for k in ['gcc', 'musl', 'binutils']]);
+assert closure(pkgs.cxxRuntime) == [pkgs.cxxRuntime.name, pkgs.gccRuntime.name, pkgs.muslRuntime.name];
+local archiveLibs = ['libarchive', 'bzip2', 'lzma', 'zlib', 'zstd'];
+assert std.set(closure(pkgs.libarchive)) == std.set([pkgs[k].name for k in archiveLibs + ['muslRuntime']]);
+assert std.set(closure(pkgs.libarchiveDev)) ==
+       std.set([pkgs[k].name for k in archiveLibs + [k + 'Dev' for k in archiveLibs] + ['muslRuntime']]);
+assert std.set(closure(pkgs.libcurl)) ==
+       std.set([pkgs[k].name for k in ['libcurl', 'libressl', 'muslRuntime', 'caCertificates']]);
 assert checkRustStage(pkgs.rust, std.length(rustVersions) - 1);
 assert std.set(closure(pkgs.rust)) == std.set([
   pkgs.rust.name, pkgs.gcc.name, pkgs.binutils.name, pkgs.musl.name, pkgs.busybox.name,

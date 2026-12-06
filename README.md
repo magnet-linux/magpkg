@@ -27,6 +27,71 @@ Use `-e` for an inline expression. A recipe can return a package or an array of 
 
 `build`, `install`, and `venv` write build progress to stderr. Each line names the package and its current phase, including waits for a source or package lock. Successful builds report elapsed time and a count of built and cached packages. A failed build reports the package, phase, elapsed time, and cause. Use `-v` or `--verbose` to include short recipe hashes, individual cache hits, and archive publication.
 
+## Building magpkg with magpkg
+
+From an x86-64 Linux checkout, use an existing magpkg to build and install the
+[self-hosting manifest](selfhost/selfhost.jsonnet). Use a dedicated install
+root because this manifest defines its complete package set.
+
+```sh
+magpkg init --store ./store
+magpkg install --store ./store --root ./selfhost-image -f selfhost/selfhost.jsonnet
+./selfhost-image/bin/magpkg --help
+```
+
+The manifest compiles the working tree with the repository Makefile. Its
+[source list](selfhost/sources.libsonnet) imports the Makefiles, C files,
+headers and Jsonnet standard library relative to the manifest. Edits to those
+inputs change the package key. Add an entry when adding a build input. A
+manifest loaded from a raw HTTPS URL resolves the same list against the
+published tree.
+
+| Dependency | Purpose |
+| --- | --- |
+| `buildEnv`, `linuxHeaders`, `pkgconf` | GCC, musl, binutils, BusyBox, Make, Linux userspace API headers, and static link metadata. |
+| `libcurlDev`, `libresslDev` | HTTP and HTTPS downloads and URL imports. |
+| `libarchiveDev`, `zlibDev`, `bzip2Dev`, `lzmaDev`, `zstdDev` | Read gzip, bzip2, xz, and zstd archives and write zstd package archives. |
+| `sqliteDev`, `muslFtsDev` | Install state and transaction journals, and filesystem traversal on musl. |
+| `caCertificates` | TLS trust data installed at `/etc/ssl/certs/ca-certificates.crt`. |
+
+These reusable tools, libraries and headers belong to the
+[package catalog](packages/packages.libsonnet). Self-hosting also uses a private build dependency
+that selects GNU `od` from the bootstrap coreutils. The libjsonnet Makefile
+uses it to embed the Jsonnet standard library. The source list, static link
+flags, ELF checks and `/bin/magpkg` installation belong to `selfhost/`.
+The Makefile compiles the in-tree Jsonnet evaluator and its vendored C libraries.
+The installed package requires only the CA bundle at runtime. When running
+the executable directly on a host, it reads the host's CA bundle. A cold build
+also builds the catalog's bootstrap toolchain. Subsequent builds reuse its
+archives.
+
+## Shared libraries and development files
+
+The [library catalog](packages/lib/catalog.libsonnet) exports `bzip2`, `libarchive`,
+`libcurl`, `libressl`, `lzma`, `muslFts`, `sqlite`, `zlib`, and `zstd`.
+Each runtime package installs the versioned shared objects and their SONAME links
+in `/usr/lib`. Its `Dev` package adds the headers, linker symlinks, static archives,
+and pkg-config metadata from the same build. Selecting a `Dev` package also supplies
+its runtime and the development files needed to link its dependencies.
+
+For example, a dynamically linked archive application uses
+`buildDeps: [pkgs.buildEnv, pkgs.pkgconf, pkgs.libarchiveDev]` and
+`runDeps: [pkgs.libarchive]`. The [smoke recipe](tests/libarchive-runtime.jsonnet)
+opts out of GCC's static executable default and exercises zstd compression.
+To run it with its installed runtime dependencies:
+
+```sh
+magpkg install --store ./store --root ./archive-image -f tests/libarchive-runtime.jsonnet
+unshare --user --map-root-user chroot ./archive-image /bin/archive-smoke
+```
+
+To check both outputs of every library with an initialized store, run
+`python3 tests/libraries.py build/magpkg ./store`.
+
+For a static application, use the same build dependencies, link with `-static`
+and `pkg-config --static --libs libarchive`, and declare the data the application
+needs at runtime. For example, magpkg installs a CA bundle for HTTPS.
+
 ## Importing packages from a URL
 
 `build`, `install`, and `venv` accept a raw HTTP or HTTPS manifest URL with `-f`.
@@ -69,6 +134,7 @@ Import the [public package catalog](packages/packages.libsonnet) in recipes and 
 - `musl` supplies musl 1.2.5 headers in `/usr/include`, PIC startup objects, static libc, and the shared musl loader in `/lib`.
 - `busybox` supplies static BusyBox 1.38.0, ash at `/bin/sh`, and the base utilities in `/bin`.
 - `gcc` supplies GCC and G++ 16.2.0 for `x86_64-unknown-linux-musl`. Its runtime dependencies supply the matching libc, GNU assembler and linker. `cc` resolves to `/usr/bin/cc`.
+- `muslRuntime` supplies the shared libc, loader, and loader search path. `gccRuntime` adds the shared GCC unwinder and atomic operations library. `cxxRuntime` adds the shared C++ standard library. These recipes copy the libraries from the same musl and GCC builds used by the compiler.
 - `buildEnv` includes the compiler, BusyBox and GNU Make. `base` installs that environment and creates `/dev`, `/proc` and a sticky `/tmp`.
 - `rust` adds Rust 1.100.1, Cargo and the matching standard library for `x86_64-unknown-linux-musl`. Select `[pkgs.base, pkgs.rust]` in the system manifest or use `buildDeps: [pkgs.buildEnv, pkgs.rust]` for a Rust build.
 - `oksh` is available separately. Its `/bin/sh` overlaps with BusyBox.
@@ -105,6 +171,15 @@ The smoke test builds and runs C and C++20 programs using `pkgs.buildEnv`. It ca
 ```sh
 build/magpkg build --store ./store -f tests/bootstrap.jsonnet
 unshare --user --map-root-user chroot ./image /bin/sh -s < tests/bootstrap.sh
+```
+
+For a dynamically linked C++ application, use `buildDeps: [pkgs.buildEnv]` and `runDeps: [pkgs.cxxRuntime]`.
+The runtime smoke test overrides the compiler's static default, exercises C++ exception handling and
+atomic operations, and runs directly in a fresh application root:
+
+```sh
+build/magpkg install --store ./store --root ./cxx-image -f tests/cxx-runtime.jsonnet
+unshare --user --map-root-user chroot ./cxx-image /usr/bin/cxx-runtime-smoke
 ```
 
 The [Rust recipe](packages/rust.libsonnet) uses the scripts and mrustc patches in `packages/rust/` and builds LLVM from the Rust 1.90.0 source tree. GCC compiles mrustc 0.12.0, which bootstraps Rust and Cargo 1.90.0. Each pinned successor checks the predecessor against its release metadata. The last compiler builds itself at stage 2. Rust distributions build offline from their vendored crates. The installed host linker supports procedural macros, and `rustc -C target-feature=+crt-static` produces static executables. The GNU drivers still produce static executables by default.

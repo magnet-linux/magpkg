@@ -30,6 +30,18 @@ def package_hash(p):
     return hashlib.sha256(data).hexdigest()
 
 
+def check_selfhost_sources(store):
+    repo = Path(__file__).resolve().parents[1]
+    paths = {"Makefile", "libjsonnet/Makefile", "libjsonnet/stdlib/std.jsonnet"}
+    for directory in ("cmd", "libmagpkg", "libjsonnet/src", "libjsonnet/include", "libjsonnet/vendor"):
+        paths.update(p.relative_to(repo).as_posix() for p in (repo / directory).rglob("*")
+                     if p.suffix in (".c", ".h"))
+    source_list = json.dumps(str(repo / "selfhost/sources.libsonnet"))
+    expr = (f"local listed = std.objectFields(import {source_list}); "
+            f"assert listed == {json.dumps(sorted(paths))} : 'update selfhost/sources.libsonnet'; []")
+    subprocess.run([EXE, "build", "--store", store, "-e", expr], check=True)
+
+
 def wait_for_fd(process, path):
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline and process.poll() is None:
@@ -58,6 +70,7 @@ def run_tests(root):
     store = root / "store"
     subprocess.run([EXE, "init", "--store", store], check=True, capture_output=True)
     subprocess.run([EXE, "build", "--store", store, "-f", Path(__file__).with_name("catalog.jsonnet")], check=True)
+    check_selfhost_sources(store)
     payload = shell_archive()
     counts = collections.Counter()
     fetching, release = threading.Event(), threading.Event()
