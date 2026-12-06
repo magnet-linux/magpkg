@@ -123,6 +123,16 @@ static const struct CommandHelp commands[] = {
      "\nExamples:\n"
      "  magpkg build -f packages/system.jsonnet\n"
      "  magpkg build -j 4 -e \"(import 'packages/packages.libsonnet').busybox\"\n"},
+    {"export", "Write packages and their runtime dependencies as a tar archive.",
+     "(-f FILE | -e EXPR) -o PATH [--format FORMAT] [--store PATH] [-j N] [-v]",
+     "Select one package or an array. Named outputs must be new files.\n"
+     "\nOptions:\n" JSONNET_OPTIONS STORE_OPTION JOBS_OPTION VERBOSE_OPTION
+     "  -o, --output PATH      Archive filename, or - for stdout (default stream format: tar).\n"
+     "      --format FORMAT    tar, tar.gz, or tar.zst. Inferred from filename (.tgz also accepted).\n"
+     HELP_OPTION
+     "\nExamples:\n"
+     "  magpkg export -f selfhost/selfhost.jsonnet -o magpkg.tar.zst\n"
+     "  magpkg export -f packages/system.jsonnet -o - | tar -tf -\n"},
     {"install", "Apply a complete package manifest to a target directory.",
      "--root DIR (-f FILE | -e EXPR) [--store PATH] [--parallelism N] [--dry-run] [-v]",
      "The Jsonnet array lists the desired packages. Omitting a package removes its\n"
@@ -178,6 +188,40 @@ static void usage(FILE *out, const struct CommandHelp *cmd)
     for (size_t i = 0; i < sizeof commands / sizeof commands[0]; i++)
         fprintf(out, "  %-9s %s\n", commands[i].name, commands[i].summary);
     fputs("\nRun 'magpkg COMMAND --help' for options and examples.\n", out);
+}
+
+static bool ends_with(const char *text, const char *suffix)
+{
+    size_t n = strlen(text), m = strlen(suffix);
+    return n >= m && !strcmp(text + n - m, suffix);
+}
+
+static int export_format(const char *path, const char *requested, MpExportFormat *result)
+{
+    static const struct {
+        const char *name, *suffix;
+        MpExportFormat format;
+    } formats[] = {{"tar", ".tar", MP_EXPORT_TAR}, {"tar.gz", ".tar.gz", MP_EXPORT_GZIP},
+                   {"tar.zst", ".tar.zst", MP_EXPORT_ZSTD}};
+    int inferred = ends_with(path, ".tgz") ? MP_EXPORT_GZIP : -1;
+    int selected = -1;
+    for (size_t k = 0; k < sizeof formats / sizeof formats[0]; k++) {
+        if (ends_with(path, formats[k].suffix))
+            inferred = formats[k].format;
+        if (requested && !strcmp(requested, formats[k].name))
+            selected = formats[k].format;
+    }
+    if (requested && selected < 0)
+        fprintf(stderr, "unknown export format '%s' (use tar, tar.gz, or tar.zst)\n", requested);
+    else if (selected >= 0 && inferred >= 0 && selected != inferred)
+        fprintf(stderr, "export format %s conflicts with filename %s\n", requested, path);
+    else if (selected < 0 && inferred < 0 && strcmp(path, "-"))
+        fprintf(stderr, "cannot infer export format from %s: specify --format\n", path);
+    else {
+        *result = selected >= 0 ? selected : inferred >= 0 ? inferred : MP_EXPORT_TAR;
+        return 0;
+    }
+    return -1;
 }
 
 static bool help_option(const char *arg)
@@ -259,6 +303,9 @@ int main(int argc, char **argv)
     bool init = !strcmp(cmd->name, "init");
     bool clean = !strcmp(cmd->name, "clean"), dry_run = false;
     bool install = !strcmp(cmd->name, "install");
+    bool exporting = !strcmp(cmd->name, "export");
+    const char *requested_format = NULL;
+    MpExportFormat format = MP_EXPORT_TAR;
     BuildLog log = {0};
     const char *target = NULL;
     const char *root = getenv("MAGPKG_STORE"), *file = NULL, *expr = NULL;
@@ -268,14 +315,15 @@ int main(int argc, char **argv)
     struct option opts[] = {{"store", 1, 0, 's'},      {"file", 1, 0, 'f'},
                             {"expression", 1, 0, 'e'}, {"parallelism", 1, 0, 'j'},
                             {"help", 0, 0, 'h'},       {"dry-run", 0, 0, 'n'},
-                            {"root", 1, 0, 'r'},       {"verbose", 0, 0, 'v'}, {0}};
+                            {"root", 1, 0, 'r'},       {"verbose", 0, 0, 'v'},
+                            {"output", 1, 0, 'o'},     {"format", 1, 0, 256}, {0}};
     optind = 2;
     if (venv && argc > 2 && argv[2][0] != '-') {
         target = argv[2];
         optind++;
     }
     int c;
-    while ((c = getopt_long(argc, argv, "e:f:s:j:hv", opts, NULL)) != -1) {
+    while ((c = getopt_long(argc, argv, "e:f:s:j:o:hv", opts, NULL)) != -1) {
         if (c == 'h') {
             usage(stdout, cmd);
             return 0;
@@ -284,7 +332,11 @@ int main(int argc, char **argv)
             root = optarg;
             continue;
         }
-        if (install && c == 'r') {
+        if (exporting && c == 256) {
+            requested_format = optarg;
+            continue;
+        }
+        if ((install && c == 'r') || (exporting && c == 'o')) {
             target = optarg;
             continue;
         }
@@ -319,11 +371,13 @@ int main(int argc, char **argv)
     }
     if (venv && !target && optind < argc)
         target = argv[optind++];
-    if (((venv || install) && (!target || !*target)) || optind != argc ||
+    if (((venv || install || exporting) && (!target || !*target)) || optind != argc ||
         (!init && !clean && ((file != NULL) == (expr != NULL)))) {
         usage(stderr, cmd);
         return 2;
     }
+    if (exporting && export_format(target, requested_format, &format) < 0)
+        return 2;
     if (!root || !*root) {
         const char *home = getenv("HOME");
         if (!home || !*home || asprintf(&default_root, "%s/.magpkg/store", home) < 0) {
@@ -368,7 +422,10 @@ int main(int argc, char **argv)
     log.jobs = jobs;
     MpBuildOptions options = {.parallelism = jobs, .artifact = report, .cancel = &stopping,
                               .data = &log, .progress = log_progress};
-    if (install || venv) {
+    if (exporting) {
+        options.artifact = NULL;
+        rc = mp_export(s, recipe, target, format, &options, &err) < 0;
+    } else if (install || venv) {
         options.artifact = NULL;
         MpInstallOptions io = {.build = options, .dry_run = dry_run, .change = report_change};
         int result = venv ? mp_venv(s, recipe, target, &io, &err)

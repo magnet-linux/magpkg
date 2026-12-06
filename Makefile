@@ -20,6 +20,7 @@ test: all
 	python3 tests/imports.py build/magpkg
 	python3 tests/build.py build/magpkg
 	python3 tests/install.py build/magpkg
+	python3 tests/export.py build/magpkg
 	python3 tests/venv.py build/magpkg
 clean:
 	$(RM) -r build

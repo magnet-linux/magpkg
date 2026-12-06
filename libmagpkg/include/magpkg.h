@@ -37,7 +37,15 @@ typedef struct {
     void *data;
     /* Called synchronously. The event and its strings are borrowed during the call. */
     void (*progress)(void *data, const MpBuildProgress *event);
+    /* Send child recipe stdout to stderr (enabled automatically for exports). */
+    int recipe_stdout_to_stderr;
 } MpBuildOptions;
+
+typedef enum { MP_EXPORT_TAR, MP_EXPORT_GZIP, MP_EXPORT_ZSTD } MpExportFormat;
+/* Write the roots and their runtime dependencies. "-" streams to stdout.
+   Named outputs are published atomically and must not already exist. */
+int mp_export(MpStore *store, const MpRecipe *recipe, const char *output, MpExportFormat format,
+              const MpBuildOptions *options, MpError *error);
 
 typedef struct {
     int dry_run;

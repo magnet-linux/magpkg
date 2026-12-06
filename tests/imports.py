@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 from urllib.parse import urlsplit
@@ -102,10 +103,15 @@ def suite(root):
             run("venv", root / "env", "-e", "import " + json.dumps(base + manifest))
             assert (root / "env/rootfs/bin/example").read_bytes() == payload
 
+            archive = root / "remote.tar.gz"
+            run("export", "-o", archive, "-f", base + "/release")
+            with tarfile.open(archive) as tar:
+                assert tar.extractfile("bin/example").read() == payload
+
             script.write_text("")
             changed = run("build", "-f", base + manifest)
             assert changed.startswith("built\t") and changed.split("\t")[1] != remote.split("\t")[1]
-            assert counts[tag + "/packages/nested/build.txt"] == 4
+            assert counts[tag + "/packages/nested/build.txt"] == 5
 
             responses["/query?source=a/b"] = b"import '?version=2'"
             responses["/query?version=2"] = b"[]"

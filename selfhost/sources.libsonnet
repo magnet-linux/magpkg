@@ -46,6 +46,7 @@
   'libmagpkg/archive.c': importstr '../libmagpkg/archive.c',
   'libmagpkg/build.c': importstr '../libmagpkg/build.c',
   'libmagpkg/clean.c': importstr '../libmagpkg/clean.c',
+  'libmagpkg/export.c': importstr '../libmagpkg/export.c',
   'libmagpkg/fetch.c': importstr '../libmagpkg/fetch.c',
   'libmagpkg/http.c': importstr '../libmagpkg/http.c',
   'libmagpkg/http.h': importstr '../libmagpkg/http.h',

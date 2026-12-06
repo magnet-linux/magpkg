@@ -14,6 +14,7 @@ typedef struct {
     uid_t uid;
     gid_t gid;
     unsigned parallelism;
+    bool stdout_to_stderr;
 } Runner;
 static int child_error(const char *action)
 {
@@ -93,6 +94,8 @@ static int child(void *arg)
         return 125;
     if (syscall(SYS_close_range, 4U, UINT_MAX, 0) < 0)
         return child_error("close inherited descriptors");
+    if (r->stdout_to_stderr && dup2(STDERR_FILENO, STDOUT_FILENO) < 0)
+        return child_error("redirect recipe output");
     if (prctl(PR_SET_PDEATHSIG, SIGKILL) < 0)
         return child_error("set parent death signal");
     char go;
@@ -151,7 +154,7 @@ int mp_run_script(const char *root, const char *script, Build *b)
         return mp_syserr(b->err, "runner stack");
     }
     Runner r = {root, interpreter, pair[1], getuid(), getgid(),
-                b->options->parallelism ? b->options->parallelism : 1};
+                b->options->parallelism ? b->options->parallelism : 1, b->options->recipe_stdout_to_stderr};
     pid_t pid = clone(child, stack + size,
                       CLONE_NEWUSER | CLONE_NEWNS | CLONE_NEWPID | CLONE_NEWNET | CLONE_NEWIPC |
                           CLONE_NEWUTS | SIGCHLD,

@@ -18,6 +18,7 @@ int mpi_exec(Install *i, const char *format, ...);
 sqlite3_stmt *mpi_query(Install *i, const char *format, ...);
 int mpi_error(Install *i);
 int mpi_stop(Install *i);
+int mpi_prepare_closure(Install *i, MpStore *store, const MpRecipe *recipe);
 int mpi_collect(Install *i, MpStore *store, const MpRecipe *recipe);
 int mpi_plan(Install *i);
 int mpi_apply(Install *i, bool recovering);

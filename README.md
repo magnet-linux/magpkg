@@ -25,7 +25,7 @@ The derivation checks the installed ELF for dynamic library dependencies and a p
 
 Use `-e` for an inline expression. A recipe can return a package or an array of packages. `--store` defaults to `MAGPKG_STORE` or `~/.magpkg/store`. `--parallelism` sets `BUILD_PARALLELISM` inside each script. Output lines give the status, display name with recipe hash, and absolute archive path. Script stdout and stderr pass through to the caller.
 
-`build`, `install`, and `venv` write build progress to stderr. Each line names the package and its current phase, including waits for a source or package lock. Successful builds report elapsed time and a count of built and cached packages. A failed build reports the package, phase, elapsed time, and cause. Use `-v` or `--verbose` to include short recipe hashes, individual cache hits, and archive publication.
+`build`, `export`, `install`, and `venv` write build progress to stderr. Each line names the package and its current phase, including waits for a source or package lock. Successful builds report elapsed time and a count of built and cached packages. A failed build reports the package, phase, elapsed time, and cause. Use `-v` or `--verbose` to include short recipe hashes, individual cache hits, and archive publication.
 
 ## Building magpkg with magpkg
 
@@ -94,7 +94,7 @@ needs at runtime. For example, magpkg installs a CA bundle for HTTPS.
 
 ## Importing packages from a URL
 
-`build`, `install`, and `venv` accept a raw HTTP or HTTPS manifest URL with `-f`.
+`build`, `export`, `install`, and `venv` accept a raw HTTP or HTTPS manifest URL with `-f`.
 For example, install the small x86-64 Linux Zero interpreter into a fresh directory:
 
 ```sh
@@ -126,6 +126,33 @@ A package can contain `name`, `build`, `fetch`, `runDeps` and `buildDeps`. Each 
 A source build installs its direct build and runtime dependencies plus their runtime closures into a private root. Build dependencies and their runtime closures are also available under `/store/<name>-<recipe-hash>`. A cached package requires only its runtime closure. The script receives a private network namespace, a minimal `/dev` and a read-only `/proc`.
 
 The package key uses the Go recipe hash format. The build script, ordered fetch filenames and source hashes, and ordered dependency hashes enter the digest. Names and mirror URLs are metadata. The new store addresses archives solely by recipe hash.
+
+## Export a runtime closure
+
+Use `magpkg export` to build one package or an array of packages and archive their
+combined runtime filesystem. For example, export the self-hosted binary and its
+CA bundle in any of the three formats:
+
+```sh
+magpkg export -f selfhost/selfhost.jsonnet -o magpkg.tar
+magpkg export -f selfhost/selfhost.jsonnet -o magpkg.tar.gz
+magpkg export -f selfhost/selfhost.jsonnet -o magpkg.tar.zst
+```
+
+The filename selects the compression. `.tgz` also selects gzip. For other
+filenames supply `--format tar`, `--format tar.gz`, or `--format tar.zst`.
+A named output is published atomically and must be a new file. Use `-o -`
+to stream plain tar by default or select compression explicitly:
+
+```sh
+magpkg export -f selfhost/selfhost.jsonnet -o - | tar -tf -
+magpkg export -f selfhost/selfhost.jsonnet -o - --format tar.gz | tar -tzf -
+```
+
+Build logs go to stderr. Each archive contains relative paths in sorted order,
+with zero timestamps and numeric owner and group IDs of zero. Identical paths
+shared by packages appear once. Conflicting entries fail before any archive
+bytes are written. Build-only tools and installer bookkeeping are excluded.
 
 ## Package catalog and declarative installs
 

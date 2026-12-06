@@ -20,7 +20,7 @@ int mpi_error(Install *i)
 int mpi_stop(Install *i)
 {
     return i->options->build.cancel && *i->options->build.cancel
-               ? mp_fail(i->err, "install cancelled")
+               ? mp_fail(i->err, "operation cancelled")
                : 0;
 }
 int mpi_exec(Install *i, const char *fmt, ...)
@@ -292,6 +292,20 @@ static int publish_intent(Install *i)
         rc = mp_syserr(i->err, "sync install root");
     return rc;
 }
+
+/* Collect the desired filesystem before touching the installation or export destination. */
+int mpi_prepare_closure(Install *i, MpStore *store, const MpRecipe *recipe)
+{
+    if (mp_build(store, recipe, &i->options->build, i->err) < 0 ||
+        sql_open(i, "", SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, &i->db) < 0)
+        return -1;
+    if (mpi_exec(i, "PRAGMA application_id=%d; PRAGMA user_version=1;" MANIFEST_SCHEMA("")
+                    "CREATE TABLE chunks(path TEXT,seq INTEGER,data BLOB,PRIMARY KEY(path,seq));",
+                 APP_ID) < 0 || mpi_collect(i, store, recipe) < 0)
+        return -1;
+    return validate_tree(i);
+}
+
 int mp_install_root(MpStore *store, const MpRecipe *recipe, const char *root,
                const MpInstallOptions *options, bool try_lock, MpError *err)
 {
@@ -301,26 +315,18 @@ int mp_install_root(MpStore *store, const MpRecipe *recipe, const char *root,
         return mp_fail(err, "install requires an explicit root directory");
     if (!recipe->root_array)
         return mp_fail(err, "install recipe must return an array of packages");
-    if (mp_build(store, recipe, &i.options->build, err) < 0)
-        return -1;
-    if (sql_open(&i, "", SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, &i.db) < 0)
-        return -1;
-    int rc = mpi_exec(
+    int rc = mpi_prepare_closure(&i, store, recipe);
+    if (rc < 0)
+        goto done;
+    rc = mpi_exec(
         &i,
-        "PRAGMA application_id=%d; PRAGMA user_version=1;" MANIFEST_SCHEMA(
-            "") "CREATE TABLE old AS SELECT * FROM files;CREATE UNIQUE INDEX old_path ON old(path);"
-                "CREATE TABLE chunks(path TEXT,seq INTEGER,data BLOB,PRIMARY KEY(path,seq));"
-                "CREATE TABLE txn AS SELECT lower(hex(randomblob(16))) AS token;"
-                "CREATE TABLE ops(id INTEGER PRIMARY KEY,phase INTEGER,act TEXT,path TEXT,kind "
-                "INTEGER,mode INTEGER,sig TEXT,akind INTEGER,amode INTEGER,asig TEXT,done INTEGER "
-                "DEFAULT 0);"
-                "CREATE INDEX op_path ON ops(path,phase);CREATE INDEX op_order ON ops(phase,CASE "
-                "WHEN phase IN(0,3) THEN -length(path) ELSE length(path) END,path) WHERE done=0;",
-        APP_ID);
-    if (!rc)
-        rc = mpi_collect(&i, store, recipe);
-    if (!rc)
-        rc = validate_tree(&i);
+        "CREATE TABLE old AS SELECT * FROM files WHERE 0;CREATE UNIQUE INDEX old_path ON old(path);"
+        "CREATE TABLE txn AS SELECT lower(hex(randomblob(16))) AS token;"
+        "CREATE TABLE ops(id INTEGER PRIMARY KEY,phase INTEGER,act TEXT,path TEXT,kind "
+        "INTEGER,mode INTEGER,sig TEXT,akind INTEGER,amode INTEGER,asig TEXT,done INTEGER "
+        "DEFAULT 0);"
+        "CREATE INDEX op_path ON ops(path,phase);CREATE INDEX op_order ON ops(phase,CASE "
+        "WHEN phase IN(0,3) THEN -length(path) ELSE length(path) END,path) WHERE done=0;");
     if (rc)
         goto done;
     i.root = open(root, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
