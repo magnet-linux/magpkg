@@ -175,6 +175,7 @@ struct JsonnetVm {
     double gc_growth;
     bool string_output, newline;
     JsonnetImportCallback *importer;
+    bool import_from_file;
     void *import_ctx;
     Opt *ext, *tla, *paths;
     Native *natives;

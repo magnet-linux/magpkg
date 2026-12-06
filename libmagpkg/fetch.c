@@ -1,5 +1,5 @@
 #include "internal.h"
-#include <curl/curl.h>
+#include "http.h"
 
 typedef struct {
     sha256_ctx sha;
@@ -14,14 +14,6 @@ static size_t receive(char *data, size_t width, size_t count, void *arg)
         return 0;
     rhash_sha256_update(&d->sha, (unsigned char *)data, n);
     return n;
-}
-static int progress(void *arg, curl_off_t total, curl_off_t now, curl_off_t upload, curl_off_t sent)
-{
-    (void)total;
-    (void)now;
-    (void)upload;
-    (void)sent;
-    return mp_cancelled(arg) < 0;
 }
 static int download(const Fetch *f, Claim *claim, Build *b)
 {
@@ -39,18 +31,13 @@ static int download(const Fetch *f, Claim *claim, Build *b)
             goto done;                                                                             \
         }                                                                                          \
     } while (0)
-    OPT(CURLOPT_PROTOCOLS_STR, "http,https");
-    OPT(CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
-    OPT(CURLOPT_FOLLOWLOCATION, 1L);
-    OPT(CURLOPT_MAXREDIRS, 10L);
-    OPT(CURLOPT_FAILONERROR, 1L);
-    OPT(CURLOPT_NOSIGNAL, 1L);
-    OPT(CURLOPT_CONNECTTIMEOUT, 30L);
+    CURLcode config = mp_http_configure(curl, b->options->cancel, true);
+    if (config != CURLE_OK) {
+        mp_fail(b->err, "configure HTTP client: %s", curl_easy_strerror(config));
+        goto done;
+    }
     OPT(CURLOPT_WRITEFUNCTION, receive);
     OPT(CURLOPT_WRITEDATA, &d);
-    OPT(CURLOPT_XFERINFOFUNCTION, progress);
-    OPT(CURLOPT_XFERINFODATA, b);
-    OPT(CURLOPT_NOPROGRESS, 0L);
     OPT(CURLOPT_ERRORBUFFER, reason);
     for (size_t i = 0; i < f->urls_len; i++) {
         if (mp_cancelled(b) < 0)

@@ -27,6 +27,33 @@ Use `-e` for an inline expression. A recipe can return a package or an array of 
 
 `build`, `install`, and `venv` write build progress to stderr. Each line names the package and its current phase, including waits for a source or package lock. Successful builds report elapsed time and a count of built and cached packages. A failed build reports the package, phase, elapsed time, and cause. Use `-v` or `--verbose` to include short recipe hashes, individual cache hits, and archive publication.
 
+## Importing packages from a URL
+
+`build`, `install`, and `venv` accept a raw HTTP or HTTPS manifest URL with `-f`.
+For example, install the small x86-64 Linux Zero interpreter into a fresh directory:
+
+```sh
+demo=$(mktemp -d)
+magpkg init --store "$demo/store"
+magpkg install --store "$demo/store" --root "$demo/image" \
+  -f https://raw.githubusercontent.com/magnet-linux/magpkg/main/examples/zero-seed.jsonnet
+sha256sum "$demo/image/bin/zero"
+```
+
+A local manifest or an inline expression can also import a remote catalog and
+select individual packages:
+
+```jsonnet
+local pkgs = import 'https://raw.githubusercontent.com/OWNER/REPO/v1.2.3/packages/packages.libsonnet';
+[pkgs.busybox]
+```
+
+Inside a remote file, `import`, `importstr`, and `importbin` resolve relative
+references against that file's URL after redirects. A leading slash refers to
+the root of the HTTP server. Magpkg reuses each downloaded file for one
+evaluation and fetches it again on the next invocation. Use immutable URLs
+such as commit URLs when you want the same package definitions on future runs.
+
 ## Recipes
 
 A package can contain `name`, `build`, `fetch`, `runDeps` and `buildDeps`. Each fetch has a single-component `filename`, a hex `sha256`, and ordered mirror `urls`. HTTP and HTTPS mirrors support redirects. A mirror beginning with `~/` reads a regular file from a local checkout using `HOME`. All mirrors are checked against the same digest. The built-in `build: "untar"` extracts the fetched tar archives into the output and can bootstrap the package that supplies `/bin/sh`. Scripts starting with `#!/bin/zero` execute with the packaged Zero interpreter. The runner removes that line and passes the job count as `(argv 1)`. Older `#!/bin/lisp` recipes use the packaged Lisp interpreter. Shell scripts execute with `/bin/sh` in `/build`, read staged sources in `/fetch`, and write their package contents to `/out`. Archive entries can be regular files, directories, or links.

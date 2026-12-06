@@ -11,18 +11,19 @@ libjsonnet/build/libjsonnet.a: FORCE
 	$(MAKE) -C libjsonnet build/libjsonnet.a
 build/libmagpkg.a: $(OBJECTS)
 	$(AR) rcs $@ $^
-build/magpkg: build/cmd/magpkg.o build/libmagpkg.a libjsonnet/build/libjsonnet.a
-	$(CC) $(LDFLAGS) -o $@ build/cmd/magpkg.o build/libmagpkg.a libjsonnet/build/libjsonnet.a $(LDLIBS)
+build/magpkg: build/cmd/magpkg.o build/cmd/evaluate.o build/libmagpkg.a libjsonnet/build/libjsonnet.a
+	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 build/%.o: %.c
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c $< -o $@
 test: all
+	python3 tests/imports.py build/magpkg
 	python3 tests/build.py build/magpkg
 	python3 tests/install.py build/magpkg
 	python3 tests/venv.py build/magpkg
 clean:
 	$(RM) -r build
--include $(OBJECTS:.o=.d) build/cmd/magpkg.d
+-include $(OBJECTS:.o=.d) build/cmd/magpkg.d build/cmd/evaluate.d
 
 ZERO_DIR ?= $(HOME)/src/bootstrap3/zero
 LISP_SEED ?= $(ZERO_DIR)/lisp/lisp

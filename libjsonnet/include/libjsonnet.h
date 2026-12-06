@@ -175,6 +175,13 @@ char *jsonnet_realloc(struct JsonnetVm *vm, char *buf, size_t sz);
  */
 void jsonnet_import_callback(struct JsonnetVm *vm, JsonnetImportCallback *cb, void *ctx);
 
+/** Like jsonnet_import_callback, but passes the full importing filename
+ * (empty for the entry point). Return JSONNET_IMPORT_LOCAL to delegate to
+ * the built-in filesystem importer. This extension supports URL resolution.
+ */
+#define JSONNET_IMPORT_LOCAL 2
+void jsonnet_import_callback_from_file(struct JsonnetVm *vm, JsonnetImportCallback *cb, void *ctx);
+
 /** Register a native extension.
  *
  * This will appear in Jsonnet as a function type and can be accessed from std.nativeExt("foo").

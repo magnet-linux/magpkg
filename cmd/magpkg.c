@@ -1,5 +1,5 @@
 #include "magpkg.h"
-#include <libjsonnet.h>
+#include "evaluate.h"
 #include <getopt.h>
 #include <inttypes.h>
 #include <stdbool.h>
@@ -97,7 +97,7 @@ static void report_change(void *data, const char *action, const char *path)
 }
 #define STORE_OPTION "  -s, --store PATH       Package store (default: $MAGPKG_STORE or ~/.magpkg/store).\n"
 #define JSONNET_OPTIONS \
-    "  -f, --file FILE        Read Jsonnet from FILE.\n" \
+    "  -f, --file FILE        Read Jsonnet from a file or an HTTP(S) URL.\n" \
     "  -e, --expression EXPR  Evaluate inline Jsonnet.\n"
 #define JOBS_OPTION "  -j, --parallelism N    Set BUILD_PARALLELISM for recipes (default: online CPU count).\n"
 #define VERBOSE_OPTION "  -v, --verbose          Show cache hits, short recipe hashes, and archive publication.\n"
@@ -354,19 +354,13 @@ int main(int argc, char **argv)
         rc = mp_store_clean(s, &options, &err) < 0 ? 1 : 0;
         goto done;
     }
-    struct JsonnetVm *vm = jsonnet_make();
     char *error = NULL;
-    JsonnetGraph *g =
-        file ? jsonnet_evaluate_file_graph(vm, file, 0, &error)
-             : jsonnet_evaluate_snippet_graph(vm, "<cmdline>",
-                                              (JsonnetStringView){expr, strlen(expr)}, 0, &error);
+    JsonnetGraph *g = evaluate_manifest(file, expr, &stopping, &error);
     if (!g) {
         fprintf(stderr, "%s", error);
-        jsonnet_realloc(vm, error, 0);
-        jsonnet_destroy(vm);
+        free(error);
         goto done;
     }
-    jsonnet_destroy(vm);
     int parsed = mp_recipe_from_graph(g, &recipe, &err);
     jsonnet_graph_destroy(g);
     if (parsed < 0)

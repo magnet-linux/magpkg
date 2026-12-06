@@ -69,6 +69,12 @@ void jsonnet_import_callback(struct JsonnetVm *vm, JsonnetImportCallback *cb, vo
 {
     vm->importer = cb;
     vm->import_ctx = ctx;
+    vm->import_from_file = false;
+}
+void jsonnet_import_callback_from_file(struct JsonnetVm *vm, JsonnetImportCallback *cb, void *ctx)
+{
+    jsonnet_import_callback(vm, cb, ctx);
+    vm->import_from_file = true;
 }
 static void option(Opt **opts, const char *key, const char *val, bool code)
 {
@@ -237,7 +243,7 @@ static Imported *read_import(Context *c, const char *from, Str rel)
         jn_fail(c, "import path contains NUL");
     const char *slash = strrchr(from, '/');
     Str dir = {from, slash ? (size_t)(slash + 1 - from) : 0};
-    const char *base = jn_copy_str(&c->mem, dir.data, dir.size).data;
+    const char *base = c->vm->import_from_file ? from : jn_copy_str(&c->mem, dir.data, dir.size).data;
     for (Imported *i = c->imports; i; i = i->next)
         if (!strcmp(i->base, base) && same(i->rel, rel))
             return i;
@@ -252,15 +258,18 @@ static Imported *read_import(Context *c, const char *from, Str rel)
         int err = c->vm->importer(c->vm->import_ctx, base, request, &path, &bytes, &n);
         p->arg = path;
         b->arg = bytes;
-        if (err)
+        if (err && !(c->vm->import_from_file && err == JSONNET_IMPORT_LOCAL))
             jn_fail(c, "couldn't open import \"%s\": %.*s", request, (int)n, bytes ? bytes : "");
-        if (!path || (!bytes && n))
-            jn_fail(c, "invalid import callback result");
-        i->path = jn_copy_str(&c->mem, path, strlen(path)).data;
-        i->bytes = jn_copy_str(&c->mem, bytes, n);
+        if (!err) {
+            if (!path || (!bytes && n))
+                jn_fail(c, "invalid import callback result");
+            i->path = jn_copy_str(&c->mem, path, strlen(path)).data;
+            i->bytes = jn_copy_str(&c->mem, bytes, n);
+        }
         jn_finish_cleanup(p);
         jn_finish_cleanup(b);
-    } else {
+    }
+    if (!i->path) {
         bool absolute = rel.size && rel.data[0] == '/';
         i->path = join_path(c, absolute ? str("") : dir, rel);
         Cleanup *cl = jn_on_exit_eval(c, close_file, NULL);
