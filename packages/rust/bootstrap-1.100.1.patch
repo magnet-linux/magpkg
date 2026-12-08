@@ -1,0 +1,270 @@
+Build the temporary Rust 1.100.1 compiler with 1.94. Use the earlier Step and
+allocator APIs, the release Unicode tables for titlecase, and syntax supported
+by 1.94. The recipe restores the original compiler tree before stage 2.
+
+--- a/compiler/rustc_abi/src/lib.rs
++++ b/compiler/rustc_abi/src/lib.rs
+@@ -1059,12 +1059,6 @@
+     }
+ 
+     #[inline]
+-    fn forward_overflowing(start: Self, count: usize) -> (Self, bool) {
+-        let (s, o) = u64::forward_overflowing(start.bytes(), count);
+-        (Self::from_bytes(s), o)
+-    }
+-
+-    #[inline]
+     fn forward(start: Self, count: usize) -> Self {
+         Self::from_bytes(u64::forward(start.bytes(), count))
+     }
+@@ -1077,12 +1071,6 @@
+     #[inline]
+     fn backward_checked(start: Self, count: usize) -> Option<Self> {
+         u64::backward_checked(start.bytes(), count).map(Self::from_bytes)
+-    }
+-
+-    #[inline]
+-    fn backward_overflowing(start: Self, count: usize) -> (Self, bool) {
+-        let (s, o) = u64::backward_overflowing(start.bytes(), count);
+-        (Self::from_bytes(s), o)
+     }
+ 
+     #[inline]
+--- a/compiler/rustc_attr_ir/src/lib.rs
++++ b/compiler/rustc_attr_ir/src/lib.rs
+@@ -146,4 +146,4 @@
+     }};
+ }
+ 
+-include!("attribute_docs.rs");
++// Rust 1.94 accepts doc(attribute) only on modules.
+--- a/compiler/rustc_data_structures/src/aligned.rs
++++ b/compiler/rustc_data_structures/src/aligned.rs
+@@ -1,5 +1,5 @@
+ use std::marker::PointeeSized;
+-use std::mem::Alignment;
++use std::ptr::Alignment;
+ 
+ /// Returns the ABI-required minimum alignment of a type in bytes.
+ ///
+--- a/compiler/rustc_data_structures/src/marker.rs
++++ b/compiler/rustc_data_structures/src/marker.rs
+@@ -85,7 +85,7 @@
+     [std::sync::LazyLock<T, F> where T: DynSend, F: DynSend]
+     [std::collections::HashSet<K, S> where K: DynSend, S: DynSend]
+     [std::collections::HashMap<K, V, S> where K: DynSend, V: DynSend, S: DynSend]
+-    [std::collections::BTreeMap<K, V, A> where K: DynSend, V: DynSend, A: std::alloc::AllocatorClone + DynSend]
++    [std::collections::BTreeMap<K, V, A> where K: DynSend, V: DynSend, A: Allocator + Clone + DynSend]
+     [Vec<T, A> where T: DynSend, A: std::alloc::Allocator + DynSend]
+     [Box<T, A> where T: ?Sized + DynSend, A: std::alloc::Allocator + DynSend]
+     [crate::sync::RwLock<T> where T: DynSend]
+@@ -168,7 +168,7 @@
+     [std::sync::LazyLock<T, F> where T: DynSend + DynSync, F: DynSend]
+     [std::collections::HashSet<K, S> where K: DynSync, S: DynSync]
+     [std::collections::HashMap<K, V, S> where K: DynSync, V: DynSync, S: DynSync]
+-    [std::collections::BTreeMap<K, V, A> where K: DynSync, V: DynSync, A: std::alloc::AllocatorClone + DynSync]
++    [std::collections::BTreeMap<K, V, A> where K: DynSync, V: DynSync, A: Allocator + Clone + DynSync]
+     [Vec<T, A> where T: DynSync, A: std::alloc::Allocator + DynSync]
+     [Box<T, A> where T: ?Sized + DynSync, A: std::alloc::Allocator + DynSync]
+     [crate::sync::RwLock<T> where T: DynSend + DynSync]
+--- a/compiler/rustc_data_structures/src/tagged_ptr.rs
++++ b/compiler/rustc_data_structures/src/tagged_ptr.rs
+@@ -56,7 +56,7 @@
+ /// (this is based on `T`'s alignment).
+ pub const fn bits_for<T: ?Sized + Aligned>() -> u32 {
+     let alignment = crate::aligned::align_of::<T>();
+-    let alignment = alignment.as_nonzero_usize();
++    let alignment = alignment.as_nonzero();
+     alignment.trailing_zeros()
+ }
+ 
+--- a/compiler/rustc_hir/src/intravisit.rs
++++ b/compiler/rustc_hir/src/intravisit.rs
+@@ -528,7 +528,7 @@
+     /// by IDes when `v.visit_ty` is written.
+     ///
+     /// This method cannot be overridden.
+-    final fn visit_ty_unambig(&mut self, t: &'v Ty<'v>) -> Self::Result {
++    fn visit_ty_unambig(&mut self, t: &'v Ty<'v>) -> Self::Result {
+         walk_unambig_ty(self, t)
+     }
+ 
+@@ -536,7 +536,7 @@
+     /// discovery by IDes when `v.visit_const_arg` is written.
+     ///
+     /// This method cannot be overridden.
+-    final fn visit_const_arg_unambig(&mut self, c: &'v ConstArg<'v>) -> Self::Result {
++    fn visit_const_arg_unambig(&mut self, c: &'v ConstArg<'v>) -> Self::Result {
+         walk_unambig_const_arg(self, c)
+     }
+ }
+--- a/compiler/rustc_hir/src/lib.rs
++++ b/compiler/rustc_hir/src/lib.rs
+@@ -11,7 +11,6 @@
+ #![feature(default_field_values)]
+ #![feature(derive_const)]
+ #![feature(exhaustive_patterns)]
+-#![feature(final_associated_functions)]
+ #![feature(iter_macro)]
+ #![feature(yield_expr)]
+ #![recursion_limit = "256"]
+--- a/compiler/rustc_index_macros/src/newtype.rs
++++ b/compiler/rustc_index_macros/src/newtype.rs
+@@ -137,17 +137,7 @@
+                         Self::index(start).checked_sub(u).map(Self::from_usize)
+                     }
+ 
+-                    #[inline]
+-                    fn forward_overflowing(start: Self, u: usize) -> (Self, bool) {
+-                        let (s, o) = Self::index(start).overflowing_add(u);
+-                        (Self::from_usize(s), o)
+-                    }
+-
+-                    #[inline]
+-                    fn backward_overflowing(start: Self, u: usize) -> (Self, bool) {
+-                        let (s, o) = Self::index(start).overflowing_sub(u);
+-                        (Self::from_usize(s), o)
+-                    }
++
+                 }
+                 impl ::std::cmp::Ord for #name {
+                     #[inline]
+--- a/compiler/rustc_lint/src/lib.rs
++++ b/compiler/rustc_lint/src/lib.rs
+@@ -23,7 +23,7 @@
+ #![feature(deref_patterns)]
+ #![feature(iter_order_by)]
+ #![feature(option_into_flat_iter)]
+-#![feature(titlecase)]
++#![feature(core_intrinsics)]
+ #![feature(try_blocks)]
+ // tidy-alphabetical-end
+ 
+@@ -791,3 +791,6 @@
+ 
+ #[cfg(test)]
+ mod tests;
++
++// The core Unicode tables refer to these modules through the crate root.
++use std::{cmp, intrinsics, ops};
+--- a/compiler/rustc_lint/src/nonstandard_style.rs
++++ b/compiler/rustc_lint/src/nonstandard_style.rs
+@@ -20,6 +20,27 @@
+     NonUpperCaseGlobal, NonUpperCaseGlobalSub, NonUpperCaseGlobalSubTool,
+ };
+ use crate::{EarlyContext, EarlyLintPass, LateContext, LateLintPass, LintContext};
++
++// Rust 1.94 has no titlecase API. Use this release's own Unicode mappings.
++#[allow(dead_code)]
++#[path = "../../../library/core/src/unicode/unicode_data.rs"]
++mod bootstrap_unicode;
++
++trait BootstrapTitlecase {
++    fn is_titlecase(self) -> bool;
++    fn to_titlecase(self) -> impl Iterator<Item = char>;
++}
++
++impl BootstrapTitlecase for char {
++    fn is_titlecase(self) -> bool {
++        self > '\u{01C4}' && bootstrap_unicode::lt::lookup(self)
++    }
++
++    fn to_titlecase(self) -> impl Iterator<Item = char> {
++        let [first, second, third] = bootstrap_unicode::conversions::to_title(self);
++        std::iter::once(first).chain([second, third].into_iter().take_while(|c| *c != '\0'))
++    }
++}
+ 
+ declare_lint! {
+     /// The `non_camel_case_types` lint detects types, variants, traits and
+--- a/compiler/rustc_middle/src/ty/list.rs
++++ b/compiler/rustc_middle/src/ty/list.rs
+@@ -286,7 +286,7 @@
+ // `_extern_ty` field (which is never instantiated in practice). Therefore,
+ // aligns of `ListSkeleton<H, T>` and `RawList<H, T>` must be the same.
+ unsafe impl<H, T> Aligned for RawList<H, T> {
+-    const ALIGN: mem::Alignment = align_of::<ListSkeleton<H, T>>();
++    const ALIGN: std::ptr::Alignment = align_of::<ListSkeleton<H, T>>();
+ }
+ 
+ /// A [`List`] that additionally stores type information inline to speed up
+--- a/compiler/rustc_span/src/lib.rs
++++ b/compiler/rustc_span/src/lib.rs
+@@ -20,7 +20,6 @@
+ #![cfg_attr(target_arch = "loongarch64", feature(stdarch_loongarch))]
+ #![feature(core_io_borrowed_buf)]
+ #![feature(decl_macro)]
+-#![feature(diagnostic_on_unknown)]
+ #![feature(map_try_insert)]
+ #![feature(negative_impls)]
+ #![feature(read_buf)]
+--- a/compiler/rustc_span/src/symbol.rs
++++ b/compiler/rustc_span/src/symbol.rs
+@@ -2971,10 +2971,6 @@
+ ///
+ /// Given that `sym` is imported, use them like `sym::symbol_name`.
+ /// For example `sym::rustfmt` or `sym::u8`.
+-#[diagnostic::on_unknown(
+-    label = "`{Unresolved}` is not a pre-interned symbol",
+-    note = "consider adding `{Unresolved}` to the `symbols!` invocation in compiler/rustc_span/src/symbol.rs"
+-)]
+ pub mod sym {
+     use super::Symbol;
+     // Used from a macro in `librustc_feature/accepted.rs`
+--- a/compiler/rustc_type_ir/src/infer_ctxt.rs
++++ b/compiler/rustc_type_ir/src/infer_ctxt.rs
+@@ -66,7 +66,6 @@
+     feature = "nightly",
+     derive(Encodable_NoContext, Decodable_NoContext, StableHash_NoContext)
+ )]
+-#[cfg_attr(feature = "nightly", rustc_must_match_exhaustively)]
+ pub enum TypingMode<I: Interner, S: TypingModeErasedStatus = MayBeErased> {
+     /// When checking whether impls overlap, we check whether any obligations
+     /// are guaranteed to never hold when unifying the impls. This requires us
+--- a/library/proc_macro/src/lib.rs
++++ b/library/proc_macro/src/lib.rs
+@@ -1,3 +1,5 @@
++#![cfg_attr(bootstrap, feature(push_mut))]
++#![cfg_attr(bootstrap, feature(cfg_select))]
+ //! A support library for macro authors when defining new macros.
+ //!
+ //! This library, provided by the standard distribution, provides the types
+--- a/src/bootstrap/src/core/builder/cargo.rs
++++ b/src/bootstrap/src/core/builder/cargo.rs
+@@ -1195,7 +1195,8 @@
+         // Enable usage of unstable features
+         cargo.env("RUSTC_BOOTSTRAP", "1");
+ 
+-        cargo.arg("-Zembed-metadata=no");
++        // The stage0 Cargo uses the earlier spelling for separate metadata.
++        cargo.arg("-Zno-embed-metadata");
+ 
+         if self.config.dump_bootstrap_shims {
+             prepare_shims_dump_dir(self);
+--- a/src/bootstrap/src/bin/rustc.rs
++++ b/src/bootstrap/src/bin/rustc.rs
+@@ -31,6 +31,24 @@
+ fn main() {
+     let orig_args = collect_args();
+     let mut args = orig_args.clone();
++    // Cargo 1.94 passes the old spelling. Both compilers remap all scopes by default.
++    args.retain(|arg| arg != "-Zremap-path-scope=all");
++    // Cargo 1.94 maps workspace sources to ".". Use the virtual root requested by x.py.
++    if let Ok(prefix) = env::var("__CARGO_RUSTC_BOOTSTRAP_WS_REMAP")
++        && let Some(i) = args.iter().position(|arg| arg.to_str().is_some_and(|s| {
++            s.starts_with("--remap-path-prefix=") && s.ends_with("=.")
++        }))
++    {
++        // x.py sets Cargo's -Zroot-dir to the root of the Rust source tree.
++        let root = env::current_dir().expect("compiler working directory");
++        args[i] = format!("--remap-path-prefix={}={prefix}", root.display()).into();
++        if let Some(dir) = env::var_os("CARGO_MANIFEST_DIR")
++            && let Ok(member) = Path::new(&dir).strip_prefix(&root)
++            && !member.as_os_str().is_empty()
++        {
++            args.insert(i + 1, format!("--remap-path-prefix={0}={prefix}/{0}", member.display()).into());
++        }
++    }
+ 
+     let stage = parse_rustc_stage();
+     let verbose = parse_rustc_verbose();

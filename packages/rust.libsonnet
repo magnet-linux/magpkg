@@ -14,6 +14,7 @@ local native = stage('rust-native-tools', [linker, tools, ca, linux, zlib],
   ['bash-5.3', 'findutils-4.10.0', 'patch-2.8', 'pkgconf-2.5.1', 'Python-3.12.12', 'cmake-3.31.8'],
   importstr 'rust/native.sh');
 local builders = [linker, tools, ca, linux, zlib, native];
+local fixBootstrap = import 'rust/bootstrap-fixes.libsonnet';
 local seed = '1.90.0';
 local final = '1.100.1';
 local llvm = stage('rust-llvm-' + seed, builders, ['rustc-' + seed + '-src'],
@@ -34,10 +35,9 @@ local next(previous, version) = {
   package: stage((if version == final then 'rust-' else 'rust-bootstrap-') + version,
     builders + [unwind, previous.package], ['rustc-' + version + '-src'],
     check + 'previousVersion=' + previous.version + '\nversion=' + version +
-    '\ngeneration=' + (if version == final then '2' else '1') + '\n' + (importstr 'rust/release.sh'),
+    '\ngeneration=' + (if version == final then '2' else '1') + '\n' + fixBootstrap(version) + (importstr 'rust/release.sh'),
     if version == final then [linker, zlib, ca] else []),
 };
 std.foldl(next,
-  ['1.91.0', '1.92.0', '1.93.0', '1.94.0', '1.95.0',
-   '1.96.0', '1.97.1', '1.98.0', '1.99.0', final],
+  ['1.94.0', final],
   { version: seed, package: seedCompiler }).package

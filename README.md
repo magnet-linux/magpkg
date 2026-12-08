@@ -29,7 +29,7 @@ magpkg install --store ./store --root ./selfhost-image -f selfhost/selfhost.json
 
 The manifest builds with the catalog's Rust compiler, libcurl, SQLite and libarchive. It fetches the exact registry archives in Cargo.lock by SHA-256 and supplies them to `cargo build --frozen` inside the isolated build root. The recipe checks the ELF and runs the resulting executable. Run `python3 selfhost/rust/update-inputs.py` after changing the lockfile or adding a crate source file. [Self-host recipe](selfhost/rust/magpkg.jsonnet)
 
-An empty package store builds the full toolchain as a transitive build dependency. The pinned x86-64 zero seed leads to the native C/C++ tools, which build mrustc and Rust 1.90.0. Each pinned Rust release builds its successor through Rust 1.100.1, whose stage-2 rustc and matching Cargo build magpkg. A populated store reuses completed stages. The installed runtime contains magpkg and CA certificates. The initial magpkg executable runs the build. [Rust compiler chain](packages/rust.libsonnet)
+An empty package store builds the full toolchain as a transitive build dependency. The pinned x86-64 zero seed leads to the native C/C++ tools, which build mrustc and Rust 1.90.0. Rust 1.94.0 is the only intermediate release before Rust 1.100.1, whose stage-2 rustc and matching Cargo build magpkg. A populated store reuses completed stages. The installed runtime contains magpkg and CA certificates. The initial magpkg executable runs the build. [Rust compiler chain](packages/rust.libsonnet)
 
 For a separate Nix-built static Rust executable, run `nix-build nix/static.nix`.
 
@@ -179,7 +179,7 @@ target/release/magpkg install --store ./store --root ./cxx-image -f tests/cxx-ru
 unshare --user --map-root-user chroot ./cxx-image /usr/bin/cxx-runtime-smoke
 ```
 
-The [Rust recipe](packages/rust.libsonnet) uses the scripts and mrustc patches in `packages/rust/` and builds LLVM from the Rust 1.90.0 source tree. GCC compiles mrustc 0.12.0, which bootstraps Rust and Cargo 1.90.0. Each pinned successor checks the predecessor against its release metadata. The last compiler builds itself at stage 2. Rust distributions build offline from their vendored crates. The installed host linker supports procedural macros, and `rustc -C target-feature=+crt-static` produces static executables. The GNU drivers still produce static executables by default.
+The [Rust recipe](packages/rust.libsonnet) uses the scripts and mrustc patches in `packages/rust/` and builds LLVM from the Rust 1.90.0 source tree. GCC compiles mrustc 0.12.0, which bootstraps Rust and Cargo 1.90.0. Rust 1.90.0 builds 1.94.0, which builds 1.100.1. Each recipe verifies its stage0 rustc and Cargo versions. Bootstrap patches adapt the temporary compilers to the older syntax and library APIs. Each release builds Cargo with its own compiler. The public 1.100.1 compiler rebuilds itself at stage 2 from the original compiler sources. Rust distributions build offline from their vendored crates. The installed host linker supports procedural macros, and `rustc -C target-feature=+crt-static` produces static executables. The GNU drivers still produce static executables by default.
 
 ```sh
 target/release/magpkg install --store ./store --root ./image -e "local p = import 'packages/packages.libsonnet'; [p.base, p.rust]"

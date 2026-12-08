@@ -18,7 +18,11 @@ if [ "$generation" = 2 ]; then prefix=/usr; export DESTDIR=/out; fi
 test "$(cat "$src/src/version")" = "$version"
 required=$(sed -n 's/^compiler_version=//p' "$src/src/stage0")
 export LD_LIBRARY_PATH="$previous/lib:$previous/lib/rustlib/$triplet/lib"
-"$previous/bin/rustc" -vV | grep -Fx "release: $required"
+"$previous/bin/rustc" -vV | grep -Fx "release: $previousVersion"
+test "$("$previous/bin/cargo" --version | cut -d ' ' -f 2)" = "$previousVersion"
+test -n "$required"
+validation=
+if [ "$required" != "$previousVersion" ]; then validation=--skip-stage0-validation; fi
 echo "Building Rust $version with $previous"
 cat >bootstrap.toml <<TOML
 [build]
@@ -64,8 +68,34 @@ musl-libdir = "/lib"
 compression-formats = ["gz"]
 TOML
 config="$PWD/bootstrap.toml"
-(cd "$src" && python3 x.py install --config "$config" --stage "$generation" -j "$JOBS" \
-        compiler/rustc library/std cargo)
+(
+    cd "$src"
+    # Both pinned predecessors differ from the release's recorded stage0.
+    # x.py calls its build compiler stage 0 and the compiler it produces stage 1.
+    bootstrap() {
+        action=$1
+        shift
+        python3 x.py "$action" $validation --config "$config" -j "$JOBS" "$@"
+    }
+    if [ "$generation" = 2 ]; then
+        # Save the upstream sources before adapting the temporary compiler to Rust 1.94.
+        mkdir /build/upstream
+        cp -a compiler library /build/upstream/
+    fi
+    patch_bootstrap
+    if [ "$generation" = 1 ]; then
+        bootstrap install --stage 1 compiler/rustc library/std
+        # Cargo 1.94 needs a newer rustc than the 1.90 seed. Build it with stage 1.
+        bootstrap install --stage 2 cargo
+    else
+        bootstrap build --stage 1 compiler/rustc
+        mkdir /build/bootstrap-sources
+        mv compiler library /build/bootstrap-sources/
+        mv /build/upstream/compiler /build/upstream/library .
+        # Keep only the artifacts produced by stage 0. Stage 1 builds upstream rustc and Cargo.
+        bootstrap install --stage 2 --keep-stage 0 compiler/rustc library/std cargo
+    fi
+)
 installed=${DESTDIR:-}$prefix
 (unset LD_LIBRARY_PATH; check_rust "$installed/bin" "$version")
 if [ "$generation" = 1 ]; then

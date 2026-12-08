@@ -5,11 +5,13 @@ local keys = std.set(['base', 'binutils', 'buildEnv', 'busybox', 'caCertificates
                       'gcc', 'gccRuntime', 'linuxHeaders', 'make', 'musl', 'muslRuntime', 'oksh',
                       'pkgconf', 'rust'] + libs + [k + 'Dev' for k in libs]);
 local closure(p) = [p.name] + std.flattenArrays([closure(d) for d in std.get(p, 'runDeps', [])]);
-local rustVersions = ['1.90.0', '1.91.0', '1.92.0', '1.93.0', '1.94.0', '1.95.0',
-                      '1.96.0', '1.97.1', '1.98.0', '1.99.0', '1.100.1'];
+local rustVersions = ['1.90.0', '1.94.0', '1.100.1'];
 local checkRustStage(p, i) =
   local deps = { [d.name]: d for d in p.buildDeps };
   local ver = rustVersions[i];
+  local predecessors = [d.name for d in p.buildDeps if std.startsWith(d.name, 'rust-bootstrap-')];
+  assert predecessors == (if i == 0 then [] else ['rust-bootstrap-' + rustVersions[i - 1]])
+         : 'unexpected bootstrap compiler for Rust ' + ver;
   assert std.objectHas(deps, 'rustc-' + ver + '-src-source') : 'missing Rust source ' + ver;
   if i == 0 then std.objectHas(deps, 'mrustc-0.12.0-source') && std.objectHas(deps, 'rust-llvm-' + ver)
   else checkRustStage(deps['rust-bootstrap-' + rustVersions[i - 1]], i - 1);
