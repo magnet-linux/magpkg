@@ -1,1 +1,0 @@
-local x = {arr: [x], ignored:: error "hidden"}; x

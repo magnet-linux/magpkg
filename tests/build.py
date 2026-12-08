@@ -1,6 +1,7 @@
 """Exercise the Linux runner and the on-disk protocol through independent CLI processes."""
 import collections
 import contextlib
+import fcntl
 import hashlib
 import http.server
 import io
@@ -28,18 +29,6 @@ def package_hash(p):
     for marker, key in [(b"\0run\0", "runDeps"), (b"\0build\0", "buildDeps")]:
         data += marker + b"".join(package_hash(dep).encode() for dep in p.get(key, []))
     return hashlib.sha256(data).hexdigest()
-
-
-def check_selfhost_sources(store):
-    repo = Path(__file__).resolve().parents[1]
-    paths = {"Makefile", "libjsonnet/Makefile", "libjsonnet/stdlib/std.jsonnet"}
-    for directory in ("cmd", "libmagpkg", "libjsonnet/src", "libjsonnet/include", "libjsonnet/vendor"):
-        paths.update(p.relative_to(repo).as_posix() for p in (repo / directory).rglob("*")
-                     if p.suffix in (".c", ".h"))
-    source_list = json.dumps(str(repo / "selfhost/sources.libsonnet"))
-    expr = (f"local listed = std.objectFields(import {source_list}); "
-            f"assert listed == {json.dumps(sorted(paths))} : 'update selfhost/sources.libsonnet'; []")
-    subprocess.run([EXE, "build", "--store", store, "-e", expr], check=True)
 
 
 def wait_for_fd(process, path):
@@ -70,7 +59,6 @@ def run_tests(root):
     store = root / "store"
     subprocess.run([EXE, "init", "--store", store], check=True, capture_output=True)
     subprocess.run([EXE, "build", "--store", store, "-f", Path(__file__).with_name("catalog.jsonnet")], check=True)
-    check_selfhost_sources(store)
     payload = shell_archive()
     counts = collections.Counter()
     fetching, release = threading.Event(), threading.Event()
@@ -104,8 +92,23 @@ def run_tests(root):
     script = """set -eu
 [ "$PWD" = /build ]
 [ "$BUILD_PARALLELISM" = 3 ]
-[ -c /dev/null ] && [ -d /proc/1 ]
+[ -c /dev/null ] && [ -c /dev/urandom ] && [ -c /dev/ptmx ] && [ -d /proc/1 ]
 [ ! -e @HOST_MARKER@ ]
+proc_ro=no
+while read -r source target kind options rest; do
+  if [ "$target" = /proc ]; then
+    case ",$options," in *,ro,*) proc_ro=yes ;; esac
+  fi
+done < /proc/mounts
+[ "$proc_ro" = yes ]
+while read -r key value rest; do
+  case "$key" in
+    Uid:|Gid:) [ "$value" = 0 ] ;;
+    CapInh:|CapPrm:|CapEff:|CapBnd:|CapAmb:) [ "$value" = 0000000000000000 ] ;;
+    NoNewPrivs:) [ "$value" = 1 ] ;;
+    PPid:) [ "$value" = 1 ] ;;
+  esac
+done < /proc/self/status
 while read -r interface counters; do
   case "$interface" in lo:|Inter-*|face) ;; *:) exit 9 ;; esac
 done < /proc/net/dev
@@ -159,7 +162,7 @@ printf 'success\\n' > /out/proof
                     progress += err.decode()
         assert "waiting for source lock" not in progress  # already read the single notification
         for phase in ("fetching shell.tgz", "preparing build root", "running recipe (3 jobs)",
-                      "packing archive", "built in "):
+                      "packing archive", "]: built"):
             assert phase in progress and phase not in both, (phase, progress, both)
         assert counts["/shell"] == 1, counts
         assert both.splitlines().count("script-ran") == 1, both
@@ -168,11 +171,22 @@ printf 'success\\n' > /out/proof
                 assert both.count(status + "\t" + name + "-") == 1, both
         archive = Path(next(l.split("\t")[2] for l in both.splitlines() if "\thello-" in l))
         assert subprocess.check_output(["tar", "--zstd", "-xOf", archive, "proof"]) == b"success\n"
-        assert clean("--dry-run") == {legacy} and legacy.exists()
-        assert clean() == {legacy}
+        # The Rust cleaner recognizes digest-qualified work directories.
+        assert not clean("--dry-run") and legacy.exists()
+        legacy.rmdir()
         assert not list((store / "tmp").iterdir())
         assert not list((store / "pkgs").glob(".*"))
         assert not list((store / "fetch").glob(".*"))
+
+        with marker.open("rb") as host_file:
+            fd = fcntl.fcntl(host_file, fcntl.F_DUPFD_CLOEXEC, 64)
+            try:
+                script = f'test ! -e /proc/self/fd/{fd} && test -z "$HOST_ONLY"'
+                subprocess.run(cmd + ["-e", json.dumps(dict(recipe, build=script))],
+                               env={**os.environ, "HOST_ONLY": "host"}, pass_fds=(fd,),
+                               check=True, capture_output=True, timeout=10)
+            finally:
+                os.close(fd)
 
         # GNU bootstrap releases use both compressions. Their packaged source
         # files have equal canonical mtimes when a downstream build opens them.
@@ -209,14 +223,14 @@ test ! /rélease-bz2 -nt /rélease-xz
         bad_fetch = {"name": "bad", "build": "untar", "fetch": [
             {"filename": "x", "sha256": "0" * 64, "urls": [url + "/bad"]}]}
         failed = invoke("-e", json.dumps(dict(buildDeps=[bad_fetch])), good=False)
-        assert "bad: failed while fetching x after " in failed and "SHA-256 mismatch" in failed
+        assert "fetch x" in failed and "SHA-256 mismatch" in failed
         assert not (store / "fetch" / ("0" * 64)).exists()
         assert not list((store / "fetch").glob(".*"))
         local_url = dict(bad_fetch["fetch"][0], urls=["file:///ignored"])
         assert "file" in invoke("-e", json.dumps(dict(bad_fetch, fetch=[local_url])), good=False).lower()
         assert "cycle" in invoke("-e", "local p={buildDeps:[p]};p", good=False)
         failed = invoke("-e", json.dumps(dict(recipe, build="exit 7")), good=False)
-        assert "hello: failed while running recipe after " in failed and failed.count("status 7") == 1
+        assert "building hello" in failed and failed.count("status: 7") == 1
         assert not list((store / "tmp").iterdir())
 
         # A downstream build only materializes its inputs' runtime closures.
@@ -232,7 +246,7 @@ test ! /rélease-bz2 -nt /rélease-xz
 
         # Known recipe keys from the patched Go implementation. Seed cache entries
         # so this check can run without the historical compiler bootstrap archive.
-        historical = Path(__file__).resolve().parents[1] / "libjsonnet/tests/fixtures/bootstrap.jsonnet"
+        historical = Path(__file__).resolve().parents[1] / "tests/fixtures/bootstrap.jsonnet"
         hashes = ["235d01aebd4fabd0901ac94c21d1474c1eb987ccf93dffa3eb67e1668d332597",
                   "3299936c3139837a0436f5e9fdd1c43ba48c2fd976f4a88dfccc5155acc072d1"]
         for key in hashes:
@@ -246,7 +260,8 @@ test ! /rélease-bz2 -nt /rélease-xz
         invoke("-e", json.dumps({"fetch": [mirrors]}))
         assert (store / "fetch" / digest).read_bytes() == payload
 
-        blocked = dict(recipe, build="echo waiting; read line; echo done > /out/proof")
+        # A grandchild holds the output pipe while blocked on the original stdin.
+        blocked = dict(recipe, build="exec 3<&0; (echo waiting; read line <&3) & wait; echo done > /out/proof")
         args = cmd + ["-e", json.dumps(blocked)]
         lock = store / "locks/pkg" / package_hash(blocked)
         with start(args) as owner:
@@ -259,16 +274,18 @@ test ! /rélease-bz2 -nt /rélease-xz
                 assert cancelled.stderr.readline() == b"magpkg: hello: waiting for package lock\n"
                 cancelled.terminate()
                 _, err = cancelled.communicate(timeout=5)
-                assert cancelled.returncode != 0 and b"cancelled" in err, err
+                assert cancelled.returncode == -15, err
             with start(args) as waiter:
                 wait_for_fd(waiter, lock)
                 owner.kill()
                 assert owner.wait(timeout=5) != 0
+                assert select.select([owner.stdout], [], [], 5)[0], "recipe descendants survived coordinator death"
+                assert owner.stdout.read(1) == b""
                 out, err = waiter.communicate(b"go\n", timeout=20)
                 assert waiter.returncode == 0 and b"built\t" in out, (out, err)
         stale = set((store / "pkgs").glob(".*")) | set((store / "tmp").iterdir())
         assert len(stale) == 2  # the killed builder's staging archive and worktree
-        partial = store / "fetch" / f".{digest}.abc123"
+        partial = store / "fetch" / f".{digest}-abc123"
         partial.touch()
         stale.add(partial)
         # Unknown entries, top-level symlinks and published artifacts are outside the scope.

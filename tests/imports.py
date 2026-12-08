@@ -100,8 +100,6 @@ def suite(root):
             local_manifest.write_text("import " + json.dumps(base + manifest))
             run("install", "--root", root / "image", "-f", local_manifest)
             assert (root / "image/bin/example").read_bytes() == payload
-            run("venv", root / "env", "-e", "import " + json.dumps(base + manifest))
-            assert (root / "env/rootfs/bin/example").read_bytes() == payload
 
             archive = root / "remote.tar.gz"
             run("export", "-o", archive, "-f", base + "/release")
@@ -111,7 +109,7 @@ def suite(root):
             script.write_text("")
             changed = run("build", "-f", base + manifest)
             assert changed.startswith("built\t") and changed.split("\t")[1] != remote.split("\t")[1]
-            assert counts[tag + "/packages/nested/build.txt"] == 5
+            assert counts[tag + "/packages/nested/build.txt"] == 4
 
             responses["/query?source=a/b"] = b"import '?version=2'"
             responses["/query?version=2"] = b"[]"

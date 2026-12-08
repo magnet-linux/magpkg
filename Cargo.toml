@@ -1,0 +1,3 @@
+[workspace]
+members = ["crates/jsonnet", "crates/magpkg"]
+resolver = "3"

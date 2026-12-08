@@ -4,13 +4,15 @@ export CARGO_NET_OFFLINE=true
 umask 022
 private=/opt/rust-bootstrap
 mkdir -p /src
+link_source() {
+    test "$#" = 2 && test -d "$2" || { echo "expected one source directory for $1" >&2; exit 1; }
+    ln -s "$2" "/src/$1"
+}
 for release do
     case "$release" in
-        mrustc-0.12.0) tree=/mrustc-2d14b09a7e75166bec4413f48f61e3b3cd4de8ca ;;
-        *) tree=/$release ;;
+        mrustc-*) link_source "$release" /mrustc-* ;;
+        *) link_source "$release" "/$release" ;;
     esac
-    test -d "$tree"
-    ln -s "$tree" "/src/$release"
 done
 ln -sf /bin/env /usr/bin/env
 if test -d "$private/source-tools"; then ln -s "$private/source-tools" /tmp/source-tools; fi

@@ -73,8 +73,9 @@ def suite(base):
     ino = state.stat().st_ino
     assert not run([rootpkg]) and state.stat().st_ino == ino
     with sqlite3.connect(state) as db:
-        assert db.execute("SELECT count(*) FROM owners WHERE path='etc/shared'").fetchone() == (2,)
-        assert db.execute("SELECT name FROM packages WHERE root").fetchall() == [("root",)]
+        manifest = json.loads(db.execute("SELECT data FROM manifest").fetchone()[0])
+        assert len(manifest["paths"]["etc/shared"]["owners"]) == 2
+        assert [name for name, selected in manifest["packages"].values() if selected] == ["root"]
     (root / "bin/a").write_text("user edit")
     assert "locally modified" in run([b], fail=True) and (root / "leaf").exists()
     run([a])  # edited file is still desired unchanged
@@ -157,11 +158,13 @@ def suite(base):
         proc.kill()
         proc.wait()
         proc.stderr.close()
-    assert (root / ".magpkg/journal").is_file()
+    with sqlite3.connect(state) as db:
+        assert db.execute("SELECT COUNT(*) FROM journal").fetchone() == (1,)
     assert "interrupted" in run([bulk], "--dry-run", fail=True)
     run([bulk])
     assert (root / "bulk/f0047").read_text() == "file 47"
-    assert not (root / ".magpkg/journal").exists()
+    with sqlite3.connect(state) as db:
+        assert db.execute("SELECT COUNT(*) FROM journal").fetchone() == (0,)
     run([])
     assert not (root / "bulk").exists()
 

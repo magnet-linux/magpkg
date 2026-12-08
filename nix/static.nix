@@ -5,39 +5,29 @@ let
   static = pkgs.pkgsStatic;
 in
 assert static.stdenv.hostPlatform.isLinux && static.stdenv.hostPlatform.isMusl;
-static.stdenv.mkDerivation {
+static.rustPlatform.buildRustPackage {
   pname = "magpkg";
-  version = "unstable";
-
+  version = "0.1.0";
   src = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
-      ../Makefile
-      ../cmd
-      ../libmagpkg
-      ../libjsonnet/Makefile
-      ../libjsonnet/include
-      ../libjsonnet/src
-      ../libjsonnet/stdlib
-      ../libjsonnet/vendor
+      ../Cargo.toml
+      ../Cargo.lock
+      ../crates
+      ../tests/fixtures/bootstrap.jsonnet
     ];
   };
+  cargoLock.lockFile = ../Cargo.lock;
+  cargoBuildFlags = [ "-p" "magpkg" ];
+  # The CLI integration suites exercise Linux user namespaces and run outside the Nix build sandbox.
+  cargoTestFlags = [ "--workspace" ];
 
-  strictDeps = true;
   nativeBuildInputs = [ static.buildPackages.pkg-config pkgs.buildPackages.binutils ];
-  buildInputs = [ static.curl static.libarchive static.musl-fts static.sqlite ];
-  enableParallelBuilding = true;
-
-  preBuild = ''
-    makeFlagsArray+=("LDLIBS=$($PKG_CONFIG --static --libs libcurl libarchive sqlite3) -lfts -lm")
-  '';
-  makeFlags = [ "LDFLAGS=-static" ];
-
-  installPhase = ''
-    runHook preInstall
-    install -Dm755 build/magpkg "$out/bin/magpkg"
-    runHook postInstall
-  '';
+  buildInputs = [ static.curl static.libarchive static.musl-fts static.sqlite static.zstd ];
+  PKG_CONFIG_ALL_STATIC = "1";
+  LIBSQLITE3_SYS_USE_PKG_CONFIG = "1";
+  ZSTD_SYS_USE_PKG_CONFIG = "1";
+  CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS = "-C target-feature=+crt-static -C relocation-model=static";
 
   doInstallCheck = true;
   installCheckPhase = ''

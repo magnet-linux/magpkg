@@ -1,5 +1,5 @@
 local pkgs = import '../packages/packages.libsonnet';
-local catalog = import '../packages/system/catalog.libsonnet';
+local catalog = import '../packages/system.libsonnet';
 local libs = ['bzip2', 'libarchive', 'libcurl', 'libressl', 'lzma', 'muslFts', 'sqlite', 'zlib', 'zstd'];
 local keys = std.set(['base', 'binutils', 'buildEnv', 'busybox', 'caCertificates', 'cxxRuntime',
                       'gcc', 'gccRuntime', 'linuxHeaders', 'make', 'musl', 'muslRuntime', 'oksh',
@@ -29,6 +29,13 @@ assert std.set(closure(pkgs.libarchiveDev)) ==
 assert std.set(closure(pkgs.libcurl)) ==
        std.set([pkgs[k].name for k in ['libcurl', 'libressl', 'muslRuntime', 'caCertificates']]);
 assert checkRustStage(pkgs.rust, std.length(rustVersions) - 1);
+local selfhost = import '../selfhost/selfhost.jsonnet';
+assert std.length(selfhost) == 1 && selfhost[0].name == 'magpkg-rust';
+local compiler = [d for d in selfhost[0].buildDeps if d.name == pkgs.rust.name];
+assert std.length(compiler) == 1 && checkRustStage(compiler[0], std.length(rustVersions) - 1)
+       : 'magpkg self-host must build with the complete source-bootstrapped Rust compiler';
+assert std.set(closure(selfhost[0])) == std.set(['magpkg-rust', pkgs.caCertificates.name])
+       : 'unexpected magpkg self-host runtime closure';
 assert std.set(closure(pkgs.rust)) == std.set([
   pkgs.rust.name, pkgs.gcc.name, pkgs.binutils.name, pkgs.musl.name, pkgs.busybox.name,
   'rust-host-linker', 'ca-certificates-2026.2.25', 'zlib-1.3.1',

@@ -1,0 +1,15 @@
+{
+  "diamond": {"root": {"ref": 0}, "nodes": [[{"ref": 1}, {"ref": 2}, {"ref": 3}], [{"ref": 2}, {"ref": 2}], {"build": "ok"}, {"build": "ok"}]},
+  "cycles": {"root": {"ref": 0}, "nodes": [[{"ref": 1}, {"ref": 2}, {"ref": 1}], {"back": {"ref": 1}}, [{"ref": 2}]]},
+  "yaml-alias": {"root": {"ref": 0}, "nodes": [{"base": {"ref": 1}, "copy": {"ref": 1}}, {"build": "p"}]},
+  "json-rounding": {"root": true, "nodes": []},
+  "receiver": {"root": {"ref": 0}, "nodes": [[{"ref": 1}, {"ref": 2}], {"b": 1.0, "n": 1.0}, {"b": 2.0, "base": 1.0, "n": 2.0}]},
+  "missing": null,
+  "assertion": null,
+  "visible-function": null,
+  "nul": {"root": {"ref": 0}, "nodes": [{"k\u0000y": "a\u0000b"}]},
+  "defaults": {"root": {"ref": 0}, "nodes": [{"n": 7.0}]},
+  "unicode": {"root": "a🙂z", "nodes": []},
+  "numbers": {"root": {"ref": 0}, "nodes": [[0.5, 4.0, -2.0, 5.0]]},
+  "binary": {"root": {"ref": 0}, "nodes": [[{"ref": 1}, "text\n"], [0.0, 255.0, 18.0]]}
+}

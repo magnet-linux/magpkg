@@ -1,37 +1,25 @@
 # magpkg
 
-`magpkg build` evaluates a Jsonnet recipe, builds its dependencies and publishes each package as a tar.zst archive in a local store. The executable links the C libraries in `libmagpkg/` and `libjsonnet/`.
+Magpkg is a synchronous Rust package manager for Linux. It evaluates Jsonnet manifests, builds packages in isolated filesystems, and publishes tar.zst archives in a local store. Its Rust Jsonnet evaluator preserves shared nodes and back edges, allowing a manifest to refer to the same package from many places without copying its dependency tree. The evaluator uses the upstream Jsonnet standard library. [Package manager](crates/magpkg) · [Evaluator](crates/jsonnet)
 
 ## Build and run
 
-Build with GNU make, a C11 compiler, pkg-config, SQLite 3, libcurl 7.85 or newer, and libarchive with gzip, bzip2, xz and zstd support. Shell recipes use Linux user, mount, PID, IPC, UTS and network namespaces and the Linux 5.9+ `close_range` syscall. The host must allow the build user to create these namespaces.
+Install Rust and Cargo, a C toolchain, pkg-config, libcurl with HTTPS support, SQLite, zstd, and libarchive with gzip, bzip2, xz, and zstd support. Script builds use the built-in Linux container runner and require unprivileged user namespaces.
 
 ```sh
-make -j
-build/magpkg init --store ./store
-build/magpkg build --store ./store -f recipe.jsonnet
+cargo build --release --locked -p magpkg
+target/release/magpkg init --store ./store
+target/release/magpkg install --store ./store --root ./image -f examples/zero-seed.jsonnet
+target/release/magpkg --help
 ```
 
-On NixOS, `nix-shell nix/shell.nix --run 'make -j test'` supplies the compiler dependencies and runs the integration tests. Tests use a loopback HTTP server and package the local shell as a build dependency.
+Run `make test` for the Rust workspace, saved graph fixtures, self-host inputs and Linux CLI integration suites. On NixOS use `nix-shell nix/shell.nix --run 'make test'`. Run `make test-jsonnet-upstream` for the pinned upstream Jsonnet language tests. This target downloads the language fixtures on first use, or accepts an existing upstream checkout via `JSONNET_REF`. For live comparisons, `make test-jsonnet-reference` builds the historical C evaluator from pinned Git history and checks the Rust results against it.
 
-Build the fully static musl executable for Linux with the following command.
-
-```sh
-nix-build nix/static.nix
-./result/bin/magpkg --help
-```
-
-The derivation checks the installed ELF for dynamic library dependencies and a program interpreter. To exercise the static executable against the local HTTP server and namespace runner, run `nix-shell nix/shell.nix --run 'python3 tests/build.py result/bin/magpkg'`.
-
-Use `-e` for an inline expression. A recipe can return a package or an array of packages. `--store` defaults to `MAGPKG_STORE` or `~/.magpkg/store`. `--parallelism` sets `BUILD_PARALLELISM` inside each script. Output lines give the status, display name with recipe hash, and absolute archive path. Script stdout and stderr pass through to the caller.
-
-`build`, `export`, `install`, and `venv` write build progress to stderr. Each line names the package and its current phase, including waits for a source or package lock. Successful builds report elapsed time and a count of built and cached packages. A failed build reports the package, phase, elapsed time, and cause. Use `-v` or `--verbose` to include short recipe hashes, individual cache hits, and archive publication.
+Use `-f` for a manifest file or URL and `-e` for an inline expression. A build accepts one package or an array. Installs require an array describing the complete desired selection. Set `--store` or `MAGPKG_STORE` to override the default `~/.magpkg/store`. Set `--parallelism` to change the recipe's `BUILD_PARALLELISM`. The coordinator builds packages synchronously. Independent processes can share a store.
 
 ## Building magpkg with magpkg
 
-From an x86-64 Linux checkout, use an existing magpkg to build and install the
-[self-hosting manifest](selfhost/selfhost.jsonnet). Use a dedicated install
-root because this manifest defines its complete package set.
+Use the self-host manifest to build the static x86-64 musl executable and CA certificates. Use a dedicated installation directory.
 
 ```sh
 magpkg init --store ./store
@@ -39,31 +27,11 @@ magpkg install --store ./store --root ./selfhost-image -f selfhost/selfhost.json
 ./selfhost-image/bin/magpkg --help
 ```
 
-The manifest compiles the working tree with the repository Makefile. Its
-[source list](selfhost/sources.libsonnet) imports the Makefiles, C files,
-headers and Jsonnet standard library relative to the manifest. Edits to those
-inputs change the package key. Add an entry when adding a build input. A
-manifest loaded from a raw HTTPS URL resolves the same list against the
-published tree.
+The manifest builds with the catalog's Rust compiler, libcurl, SQLite and libarchive. It fetches the exact registry archives in Cargo.lock by SHA-256 and supplies them to `cargo build --frozen` inside the isolated build root. The recipe checks the ELF and runs the resulting executable. Run `python3 selfhost/rust/update-inputs.py` after changing the lockfile or adding a crate source file. [Self-host recipe](selfhost/rust/magpkg.jsonnet)
 
-| Dependency | Purpose |
-| --- | --- |
-| `buildEnv`, `linuxHeaders`, `pkgconf` | GCC, musl, binutils, BusyBox, Make, Linux userspace API headers, and static link metadata. |
-| `libcurlDev`, `libresslDev` | HTTP and HTTPS downloads and URL imports. |
-| `libarchiveDev`, `zlibDev`, `bzip2Dev`, `lzmaDev`, `zstdDev` | Read gzip, bzip2, xz, and zstd archives and write zstd package archives. |
-| `sqliteDev`, `muslFtsDev` | Install state and transaction journals, and filesystem traversal on musl. |
-| `caCertificates` | TLS trust data installed at `/etc/ssl/certs/ca-certificates.crt`. |
+An empty package store builds the full toolchain as a transitive build dependency. The pinned x86-64 zero seed leads to the native C/C++ tools, which build mrustc and Rust 1.90.0. Each pinned Rust release builds its successor through Rust 1.100.1, whose stage-2 rustc and matching Cargo build magpkg. A populated store reuses completed stages. The installed runtime contains magpkg and CA certificates. The initial magpkg executable runs the build. [Rust compiler chain](packages/rust.libsonnet)
 
-These reusable tools, libraries and headers belong to the
-[package catalog](packages/packages.libsonnet). Self-hosting also uses a private build dependency
-that selects GNU `od` from the bootstrap coreutils. The libjsonnet Makefile
-uses it to embed the Jsonnet standard library. The source list, static link
-flags, ELF checks and `/bin/magpkg` installation belong to `selfhost/`.
-The Makefile compiles the in-tree Jsonnet evaluator and its vendored C libraries.
-The installed package requires only the CA bundle at runtime. When running
-the executable directly on a host, it reads the host's CA bundle. A cold build
-also builds the catalog's bootstrap toolchain. Subsequent builds reuse its
-archives.
+For a separate Nix-built static Rust executable, run `nix-build nix/static.nix`.
 
 ## Shared libraries and development files
 
@@ -86,7 +54,7 @@ unshare --user --map-root-user chroot ./archive-image /bin/archive-smoke
 ```
 
 To check both outputs of every library with an initialized store, run
-`python3 tests/libraries.py build/magpkg ./store`.
+`python3 tests/libraries.py target/release/magpkg ./store`.
 
 For a static application, use the same build dependencies, link with `-static`
 and `pkg-config --static --libs libarchive`, and declare the data the application
@@ -94,7 +62,7 @@ needs at runtime. For example, magpkg installs a CA bundle for HTTPS.
 
 ## Importing packages from a URL
 
-`build`, `export`, `install`, and `venv` accept a raw HTTP or HTTPS manifest URL with `-f`.
+`build`, `export`, and `install` accept a raw HTTP or HTTPS manifest URL with `-f`.
 For example, install the small x86-64 Linux Zero interpreter into a fresh directory:
 
 ```sh
@@ -123,14 +91,16 @@ such as commit URLs when you want the same package definitions on future runs.
 
 A package can contain `name`, `build`, `fetch`, `runDeps` and `buildDeps`. Each fetch has a single-component `filename`, a hex `sha256`, and ordered mirror `urls`. HTTP and HTTPS mirrors support redirects. A mirror beginning with `~/` reads a regular file from a local checkout using `HOME`. All mirrors are checked against the same digest. The built-in `build: "untar"` extracts the fetched tar archives into the output and can bootstrap the package that supplies `/bin/sh`. Scripts starting with `#!/bin/zero` execute with the packaged Zero interpreter. The runner removes that line and passes the job count as `(argv 1)`. Older `#!/bin/lisp` recipes use the packaged Lisp interpreter. Shell scripts execute with `/bin/sh` in `/build`, read staged sources in `/fetch`, and write their package contents to `/out`. Archive entries can be regular files, directories, or links.
 
-A source build installs its direct build and runtime dependencies plus their runtime closures into a private root. Build dependencies and their runtime closures are also available under `/store/<name>-<recipe-hash>`. A cached package requires only its runtime closure. The script receives a private network namespace, a minimal `/dev` and a read-only `/proc`.
+A source build installs its direct build and runtime dependencies plus their runtime closures into a private root. Build dependencies and their runtime closures are also available under `/store/<name>-<recipe-hash>`. A cached package requires only its runtime closure.
+
+Magpkg starts a copy of itself to set up the build container. It maps the caller to UID and GID 0 inside a user namespace, switches to the prepared filesystem, mounts a minimal `/dev` and read-only `/proc`, and drops Linux capabilities before starting the interpreter. The recipe gets private mount, PID, IPC, UTS and network namespaces with loopback networking. A supervisor reaps child processes and tears down remaining descendants when the recipe finishes or the coordinator exits.
 
 The package key uses the Go recipe hash format. The build script, ordered fetch filenames and source hashes, and ordered dependency hashes enter the digest. Names and mirror URLs are metadata. The new store addresses archives solely by recipe hash.
 
 ## Export a runtime closure
 
 Use `magpkg export` to build one package or an array of packages and archive their
-combined runtime filesystem. For example, export the self-hosted binary and its
+combined runtime filesystem. For example, export the self-hosted binary and the
 CA bundle in any of the three formats:
 
 ```sh
@@ -171,7 +141,7 @@ The x86-64 catalog starts from the 4,075-byte interpreter and source tree pinned
 The public system rebuilds musl, binutils, and GCC 16 with an explicit build-time sysroot. The public compiler then builds BusyBox, Make, and oksh. A cold build can take hours. Use `--parallelism N` to set the job count. To check the transition from Zero to a working shell and C compiler before building GCC, run:
 
 ```sh
-build/magpkg build --store ./store -f tests/zero.jsonnet
+target/release/magpkg build --store ./store -f tests/zero.jsonnet
 ```
 
 The experimental handwritten x86-64 Linux Lisp seed is in `packages/bootstrap/lisp-x86_64.s`. Run `make asm-seed` to build `build/asm-seed/lisp` with Zero's assembler and linker. The target then runs those tools under the new interpreter, compares both generations byte for byte, exercises the reader, evaluator and collector, and rebuilds bootstrap3's reference C seed. Set `ZERO_DIR` to locate another bootstrap3 checkout or `LISP_SEED` to use a GCC-built interpreter for the first pass. This target exercises the historical bootstrap3 Lisp interpreter independently of the current Zero package catalog.
@@ -188,15 +158,15 @@ python3 tests/bench_asm_seed.py "$zero" "$zero/lisp/lisp" build/asm-seed/gcc-O2 
 ```
 
 ```sh
-build/magpkg init --store ./store
-build/magpkg install --store ./store --root ./image -f packages/system.jsonnet
+target/release/magpkg init --store ./store
+target/release/magpkg install --store ./store --root ./image -f packages/system.jsonnet
 unshare --user --map-root-user chroot ./image /bin/sh -c 'PATH=/usr/bin:/bin; readlink /bin/sh; gcc -dumpfullversion'
 ```
 
 The smoke test builds and runs C and C++20 programs using `pkgs.buildEnv`. It can also run in the installed root.
 
 ```sh
-build/magpkg build --store ./store -f tests/bootstrap.jsonnet
+target/release/magpkg build --store ./store -f tests/bootstrap.jsonnet
 unshare --user --map-root-user chroot ./image /bin/sh -s < tests/bootstrap.sh
 ```
 
@@ -205,15 +175,15 @@ The runtime smoke test overrides the compiler's static default, exercises C++ ex
 atomic operations, and runs directly in a fresh application root:
 
 ```sh
-build/magpkg install --store ./store --root ./cxx-image -f tests/cxx-runtime.jsonnet
+target/release/magpkg install --store ./store --root ./cxx-image -f tests/cxx-runtime.jsonnet
 unshare --user --map-root-user chroot ./cxx-image /usr/bin/cxx-runtime-smoke
 ```
 
 The [Rust recipe](packages/rust.libsonnet) uses the scripts and mrustc patches in `packages/rust/` and builds LLVM from the Rust 1.90.0 source tree. GCC compiles mrustc 0.12.0, which bootstraps Rust and Cargo 1.90.0. Each pinned successor checks the predecessor against its release metadata. The last compiler builds itself at stage 2. Rust distributions build offline from their vendored crates. The installed host linker supports procedural macros, and `rustc -C target-feature=+crt-static` produces static executables. The GNU drivers still produce static executables by default.
 
 ```sh
-build/magpkg install --store ./store --root ./image -e "local p = import 'packages/packages.libsonnet'; [p.base, p.rust]"
-build/magpkg build --store ./store -f tests/rust.jsonnet
+target/release/magpkg install --store ./store --root ./image -e "local p = import 'packages/packages.libsonnet'; [p.base, p.rust]"
+target/release/magpkg build --store ./store -f tests/rust.jsonnet
 unshare --user --map-root-user chroot ./image /bin/sh -s -- /usr/bin 1.100.1 < packages/rust/check.sh
 ```
 
@@ -223,35 +193,10 @@ Before applying changes, the installer compares package contents, the previous m
 
 Installers lock the target directory. The private `.magpkg/state` SQLite database records package hashes, root selections, per-path owners, and fingerprints. The installer reserves `.magpkg` at the root and the `.magpkg-txn-` filename prefix for its temporary entries. After a successful preflight it publishes a durable journal, applies the changes, and publishes the new manifest. Other filesystem readers can observe individual changes while the install runs. An interrupted install resumes from its journal on the next applying invocation. A dry run reports pending recovery. Run installation with an account that can inspect the managed contents and write to the target.
 
-## Development environments
-
-A venv is a directory you create explicitly. Its `rootfs/` holds a declarative installation, `venv.json` identifies the format, and `run` is the host launcher. For example, a `dev.jsonnet` at the top of this checkout can contain:
-
-```jsonnet
-local pkgs = import 'packages/packages.libsonnet';
-[pkgs.buildEnv]
-```
-
-```sh
-magpkg venv .venv -f dev.jsonnet
-./.venv/run
-./.venv/run make test
-./.venv/run --ro /nix -- make test
-./.venv/run --rw /work/project -- make test
-```
-
-Put `magpkg` on the host `PATH` for the launcher. Run options precede the command. With no command, the launcher opens the packaged `/bin/sh` interactively. Command arguments, standard streams and exit status pass through. Entry uses the existing rootfs and works offline.
-
-Sessions use package binaries and libraries, share the host network, and mount host `/home` and `/tmp` read-write and the host resolver configuration read-only when present. They preserve the host working directory and environment variables, with `PATH` and `SHELL` set for the guest. Add host files, sockets or directories with `--ro` or `--rw` using their absolute paths. Use the resolved host path for a symlink outside the shared directories. A more specific mount controls its own subtree. The working directory must be visible through a directory mount. The installed filesystem is read-only and the venv directory itself is masked under shared host directories.
-
-Run the same `magpkg venv` command to apply a changed manifest, or add `--dry-run` to preview it. Concurrent sessions hold shared leases. Close them before updating or removing the directory. After they exit, deleting the venv removes the environment and retains the package store. On Linux, venv sessions require unprivileged user namespaces, OverlayFS in a user namespace, and the Linux 5.12+ recursive mount attributes API.
-
 ## Local store and concurrent builds
 
 The store writes packages to `pkgs/<recipe-hash>.tar.zst` and sources to `fetch/<sha256>`. Writers use permanent per-digest lock files in `locks/pkg/` and `locks/fetch/`. A writer checks the final path before and after taking the exclusive lock. The CLI prepares dependencies and sources before claiming a package. Each process holds at most one claim.
 
-The coordinator writes to a unique temporary file in the destination directory, syncs the completed file, renames it, and syncs the directory. The script runs in a child of the same executable with its inherited store descriptors closed. SIGINT and SIGTERM cancel pending work. A hard kill can leave a hidden temporary file or a work directory under `tmp/`. A retry uses a fresh workspace. Leave the lock files in place across builds.
+The coordinator writes to a unique temporary file in the destination directory, syncs the completed file, renames it, and syncs the directory. The container runner executes the script in a separate process with its inherited store descriptors closed. SIGINT and SIGTERM cancel pending work. A hard kill can leave a hidden temporary file or a work directory under `tmp/`. A retry uses a fresh workspace. Leave the lock files in place across builds.
 
-Run `magpkg clean --store PATH --dry-run` to list abandoned download files, archive staging files, and build work directories. Omit `--dry-run` to remove the listed kinds of entries. Each run checks the current locks. Active producers keep their temporary paths, and cleanup preserves published packages, cached sources, and lock files. Work directories from older releases have no digest in their names, so cleanup collects them when all package locks are idle.
-
-The embedding API is in `libmagpkg/include/magpkg.h`. `mp_recipe_from_graph()` owns the converted recipe data, so the caller can destroy its Jsonnet graph before calling `mp_build()`. The initial library supports single-threaded callers sharing the store across processes.
+Run `magpkg clean --store PATH --dry-run` to list abandoned download files, archive staging files, and build work directories. Omit `--dry-run` to remove the listed kinds of entries. Each run checks the current locks. Active producers keep their temporary paths, and cleanup preserves published packages, cached sources, and lock files. The Rust cleaner identifies work directories by their recipe digest.
